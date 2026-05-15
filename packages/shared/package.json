@@ -1,0 +1,22 @@
+{
+	"name": "@pi-lan-hub/shared",
+	"version": "0.1.0",
+	"type": "module",
+	"dependencies": {
+		"@pi-lan-hub/protocol": "workspace:*"
+	},
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"default": "./src/index.ts"
+		},
+		"./browser": {
+			"types": "./src/browser.ts",
+			"default": "./src/browser.ts"
+		},
+		"./config": {
+			"types": "./src/config.ts",
+			"default": "./src/config.ts"
+		}
+	}
+}

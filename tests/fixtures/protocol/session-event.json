@@ -1,0 +1,15 @@
+{
+	"v": 1,
+	"type": "session.event",
+	"ts": 1710000000002,
+	"payload": {
+		"sessionInstanceId": "sess-1",
+		"event": {
+			"kind": "message.delta",
+			"ts": 1710000000002,
+			"messageId": "assistant:1710000000002",
+			"delta": "hello",
+			"text": "hello"
+		}
+	}
+}

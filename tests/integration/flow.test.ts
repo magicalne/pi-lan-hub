@@ -1,0 +1,567 @@
+import type { BrowserWsMessage, CommandResultPayload, SessionHelpers } from "@pi-lan-hub/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { createNodeServer } from "../../apps/node/src/server.ts";
+import { appendPiSessionMessage, getFreePort, makeTempDir, removeTempDir, seedPiSession, waitFor } from "../helpers.ts";
+
+const cleanup: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+	while (cleanup.length) {
+		const dispose = cleanup.pop();
+		if (dispose) await dispose();
+	}
+});
+
+function metrics(gitBranch?: string) {
+	return {
+		userMessages: 1,
+		assistantMessages: 1,
+		toolExecutions: 0,
+		totalMessages: 2,
+		inputTokens: 1200,
+		outputTokens: 800,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		totalTokens: 2000,
+		estimatedCostUsd: 0,
+		contextTokens: 2000,
+		contextWindow: 200000,
+		contextPercent: 1,
+		contextRemaining: 198000,
+		gitBranch,
+	};
+}
+
+describe("node-only session-folder + rpc integration", () => {
+	it("serves sessions, attaches for control, switches models, prompts, aborts, and streams browser updates", async () => {
+		const dataDir = await makeTempDir("pi-lan-node-flow-data-");
+		const agentDir = await makeTempDir("pi-lan-node-flow-agent-");
+		cleanup.push(() => removeTempDir(dataDir));
+		cleanup.push(() => removeTempDir(agentDir));
+		const sessionFile = await seedPiSession({
+			agentDir,
+			cwd: "/tmp/project",
+			sessionName: "integration",
+			userText: "Read this session from disk.",
+			assistantText: "Session file seeded successfully.",
+		});
+		const port = await getFreePort();
+		const prompted: Array<{ mode: string; text: string; sessionFile: string }> = [];
+		const modelsSet: string[] = [];
+		let aborted = 0;
+		const nativeCommands: Array<{ command: string; args: string }> = [];
+
+		const server = await createNodeServer({
+			config: {
+				deviceId: "node-1",
+				host: "127.0.0.1",
+				port,
+				label: "Test Node",
+				allowPrivateOnly: false,
+				dataDir,
+				piAgentDir: agentDir,
+				rpcLoadExtensions: false,
+				pollIntervalMs: 200,
+				terminalHistoryLines: 50,
+			},
+			serviceDependencies: {
+				createSessionController: async (options) => {
+					let overlay = {
+						agentRuntimeId: `rpc::${options.sessionFile}`,
+						sessionFile: options.sessionFile,
+						sessionId: "seeded-session",
+						sessionName: "integration" as string | undefined,
+						model: "anthropic/claude-sonnet-4-5",
+						thinkingLevel: "medium",
+						isStreaming: false,
+						queueSteerCount: 0,
+						queueFollowUpCount: 0,
+						queueStateSource: "authoritative" as const,
+						lastEventAt: Date.now(),
+						warnings: [] as string[],
+						metrics: metrics("main"),
+					};
+					return {
+						getOverlay: () => overlay,
+						async getHelpers(): Promise<SessionHelpers> {
+							return {
+								models: [
+									{
+										provider: "anthropic",
+										modelId: "claude-sonnet-4-5",
+										label: "Claude Sonnet 4.5",
+										contextWindow: 200000,
+										reasoning: true,
+										selected: overlay.model === "anthropic/claude-sonnet-4-5",
+									},
+									{
+										provider: "openai",
+										modelId: "gpt-5.4",
+										label: "GPT-5.4",
+										contextWindow: 400000,
+										reasoning: true,
+										selected: overlay.model === "openai/gpt-5.4",
+									},
+								],
+								nativeCommands: [
+									{
+										name: "new",
+										description: "Start a fresh pi session",
+										insertText: "/new ",
+										requiresIdle: true,
+										changesSession: true,
+									},
+									{
+										name: "compact",
+										description: "Compact context",
+										insertText: "/compact ",
+										argumentHint: "[instructions]",
+										requiresIdle: true,
+										changesSession: false,
+									},
+								],
+								slashCommands: [{ name: "review", description: "Review current changes", insertText: "/review " }],
+								skills: [
+									{
+										name: "browser-tools",
+										description: "Interactive browser automation",
+										insertText: "/skill:browser-tools ",
+									},
+								],
+								requiresAttach: false,
+							};
+						},
+						async prompt(mode, text) {
+							prompted.push({ mode, text, sessionFile: options.sessionFile });
+							overlay = {
+								...overlay,
+								isStreaming: true,
+								lastEventAt: Date.now(),
+								queueFollowUpCount: mode === "followUp" ? 1 : 0,
+								metrics: { ...overlay.metrics, contextPercent: 2, contextTokens: 4000, contextRemaining: 196000 },
+							};
+							options.onState(overlay);
+							options.onEvent({
+								kind: "message.start",
+								ts: Date.now(),
+								messageId: "assistant:test",
+								role: "assistant",
+								text: "Attached controller reply.",
+							});
+							options.onEvent({
+								kind: "message.delta",
+								ts: Date.now(),
+								messageId: "assistant:test",
+								delta: "Attached controller reply.",
+								text: "Attached controller reply.",
+							});
+							return { success: true };
+						},
+						async runNativeCommand(command, args) {
+							nativeCommands.push({ command, args });
+							if (command === "new") {
+								overlay = {
+									...overlay,
+									agentRuntimeId: "rpc::/tmp/new-rpc-session.jsonl",
+									sessionFile: "/tmp/new-rpc-session.jsonl",
+									sessionId: "new-rpc-session",
+									sessionName: undefined,
+									isStreaming: false,
+									lastEventAt: Date.now(),
+								};
+								options.onState(overlay);
+							}
+							options.onEvent({
+								kind: "note",
+								ts: Date.now(),
+								noteType: "status",
+								level: "info",
+								text: `Native command /${command} ${args}`.trim(),
+							});
+							return { success: true, payload: { command, args } };
+						},
+						async abort() {
+							aborted += 1;
+							overlay = {
+								...overlay,
+								isStreaming: false,
+								lastEventAt: Date.now(),
+								queueFollowUpCount: 0,
+							};
+							options.onState(overlay);
+							options.onEvent({
+								kind: "note",
+								ts: Date.now(),
+								noteType: "status",
+								level: "warning",
+								text: "Abort handled by fake controller.",
+							});
+							return { success: true };
+						},
+						async setModel(provider, modelId) {
+							modelsSet.push(`${provider}/${modelId}`);
+							overlay = {
+								...overlay,
+								model: `${provider}/${modelId}`,
+								lastEventAt: Date.now(),
+								metrics: {
+									...overlay.metrics,
+									contextWindow: provider === "openai" ? 400000 : 200000,
+								},
+							};
+							options.onState(overlay);
+							return { success: true };
+						},
+						async dispose() {},
+					};
+				},
+			},
+		});
+		await server.start();
+		cleanup.push(() => server.stop());
+
+		const wsMessages: BrowserWsMessage[] = [];
+		const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/browser`);
+		await new Promise<void>((resolve) => {
+			ws.once("message", (raw) => {
+				wsMessages.push(JSON.parse(String(raw)) as BrowserWsMessage);
+				resolve();
+			});
+		});
+		ws.on("message", (raw) => {
+			wsMessages.push(JSON.parse(String(raw)) as BrowserWsMessage);
+		});
+		cleanup.push(
+			() =>
+				new Promise<void>((resolve) => {
+					ws.once("close", () => resolve());
+					ws.close();
+				}),
+		);
+
+		await waitFor(() => server.service.state.sessions.length === 1);
+
+		const healthResponse = await fetch(`http://127.0.0.1:${port}/api/health`);
+		expect(healthResponse.ok).toBe(true);
+		const sessionsResponse = await fetch(`http://127.0.0.1:${port}/api/sessions`);
+		expect(sessionsResponse.ok).toBe(true);
+		const sessions = (await sessionsResponse.json()) as Array<{ sessionInstanceId: string; controlState: string }>;
+		expect(sessions).toHaveLength(1);
+		const sessionId = sessions[0]!.sessionInstanceId;
+		expect(sessions[0]!.controlState).toBe("read-only");
+
+		const detailResponse = await fetch(`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}`);
+		expect(detailResponse.ok).toBe(true);
+		const detail = (await detailResponse.json()) as {
+			session: { sessionFile?: string; controlState: string };
+			timeline: Array<{ text?: string }>;
+			helpers: { requiresAttach: boolean };
+		};
+		expect(detail.session.sessionFile).toBe(sessionFile);
+		expect(detail.session.controlState).toBe("read-only");
+		expect(detail.timeline.at(-1)?.text).toContain("seeded successfully");
+		expect(detail.helpers.requiresAttach).toBe(true);
+
+		const attachResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/attach`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ confirmTakeover: true }),
+			},
+		);
+		expect(attachResponse.ok).toBe(true);
+		await waitFor(
+			() =>
+				server.service.state.sessions.find((item) => item.sessionInstanceId === sessionId)?.controlState === "attached",
+		);
+
+		const helpersResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/helpers`,
+		);
+		expect(helpersResponse.ok).toBe(true);
+		const helpers = (await helpersResponse.json()) as SessionHelpers;
+		expect(helpers.models.map((item) => item.label)).toContain("GPT-5.4");
+		expect(helpers.nativeCommands.map((item) => item.insertText)).toContain("/compact ");
+		expect(helpers.slashCommands[0]?.insertText).toBe("/review ");
+		expect(helpers.skills[0]?.insertText).toBe("/skill:browser-tools ");
+
+		const nativeCommandResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/prompt`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ text: "/compact Focus on auth risks", mode: "normal" }),
+			},
+		);
+		expect(nativeCommandResponse.ok).toBe(true);
+		await waitFor(() => nativeCommands.length === 1);
+		expect(nativeCommands[0]).toEqual({ command: "compact", args: "Focus on auth risks" });
+
+		const modelResponse = await fetch(`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/model`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ provider: "openai", modelId: "gpt-5.4" }),
+		});
+		expect(modelResponse.ok).toBe(true);
+		await waitFor(() => modelsSet.includes("openai/gpt-5.4"));
+		await waitFor(
+			() =>
+				server.service.state.sessions.find((item) => item.sessionInstanceId === sessionId)?.model === "openai/gpt-5.4",
+		);
+
+		const promptResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/prompt`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ text: "continue", mode: "normal" }),
+			},
+		);
+		expect(promptResponse.ok).toBe(true);
+		const promptResult = (await promptResponse.json()) as CommandResultPayload;
+		expect(promptResult.success).toBe(true);
+		await waitFor(() => prompted.length === 1);
+		expect(prompted[0]).toMatchObject({ mode: "normal", text: "continue", sessionFile });
+		await waitFor(() =>
+			(server.service.state.timelines[sessionId] ?? []).some((item) =>
+				item.text?.includes("Attached controller reply."),
+			),
+		);
+
+		const abortResponse = await fetch(`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
+			method: "POST",
+		});
+		expect(abortResponse.ok).toBe(true);
+		await waitFor(() => aborted === 1);
+		await waitFor(
+			() => server.service.state.sessions.find((item) => item.sessionInstanceId === sessionId)?.isStreaming === false,
+		);
+
+		const newSessionResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/prompt`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ text: "/new", mode: "normal" }),
+			},
+		);
+		expect(newSessionResponse.ok).toBe(true);
+		const newSessionResult = (await newSessionResponse.json()) as CommandResultPayload;
+		expect(newSessionResult.success).toBe(true);
+		expect(newSessionResult.sessionInstanceId).toBeTruthy();
+		expect(newSessionResult.sessionInstanceId).not.toBe(sessionId);
+		await waitFor(() =>
+			server.service.state.sessions.some(
+				(item) =>
+					item.sessionInstanceId === newSessionResult.sessionInstanceId &&
+					item.controlState === "attached" &&
+					item.sessionFile === "/tmp/new-rpc-session.jsonl",
+			),
+		);
+		const projectedTabsResponse = await fetch(`http://127.0.0.1:${port}/api/sessions`);
+		expect(projectedTabsResponse.ok).toBe(true);
+		const projectedTabs = (await projectedTabsResponse.json()) as Array<{
+			sessionInstanceId: string;
+			controlState: string;
+			sessionFile?: string;
+		}>;
+		expect(projectedTabs).toHaveLength(1);
+		expect(projectedTabs[0]).toMatchObject({
+			sessionInstanceId: newSessionResult.sessionInstanceId,
+			controlState: "attached",
+			sessionFile: "/tmp/new-rpc-session.jsonl",
+		});
+
+		const detachResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(newSessionResult.sessionInstanceId!)}/detach`,
+			{
+				method: "POST",
+			},
+		);
+		expect(detachResponse.ok).toBe(true);
+		await waitFor(() =>
+			server.service.state.sessions.every((item) => item.sessionInstanceId !== newSessionResult.sessionInstanceId),
+		);
+
+		expect(wsMessages.some((message) => message.type === "bootstrap")).toBe(true);
+		expect(wsMessages.some((message) => message.type === "session.upsert")).toBe(true);
+		expect(wsMessages.some((message) => message.type === "session.event")).toBe(true);
+	});
+
+	it("lists one non-archived tab session per project and skips newer archived sessions", async () => {
+		const dataDir = await makeTempDir("pi-lan-node-multi-data-");
+		const agentDir = await makeTempDir("pi-lan-node-multi-agent-");
+		cleanup.push(() => removeTempDir(dataDir));
+		cleanup.push(() => removeTempDir(agentDir));
+		await seedPiSession({
+			agentDir,
+			cwd: "/tmp/project-dedupe",
+			sessionName: "visible session",
+			assistantText: "Visible project session.",
+		});
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		await seedPiSession({
+			agentDir,
+			cwd: "/tmp/project-dedupe",
+			sessionName: "archive/newer-run",
+			assistantText: "Newer archived project session.",
+		});
+		const port = await getFreePort();
+		const server = await createNodeServer({
+			config: {
+				deviceId: "node-projects",
+				host: "127.0.0.1",
+				port,
+				label: "Project Node",
+				allowPrivateOnly: false,
+				dataDir,
+				piAgentDir: agentDir,
+				rpcLoadExtensions: false,
+				pollIntervalMs: 200,
+				terminalHistoryLines: 50,
+			},
+		});
+		await server.start();
+		cleanup.push(() => server.stop());
+
+		await waitFor(() => server.service.state.sessions.length === 2);
+		const response = await fetch(`http://127.0.0.1:${port}/api/sessions`);
+		expect(response.ok).toBe(true);
+		const sessions = (await response.json()) as Array<{
+			projectName: string;
+			sessionName?: string;
+			archived: boolean;
+			sessionInstanceId: string;
+		}>;
+		expect(sessions).toHaveLength(1);
+		expect(sessions[0]).toMatchObject({
+			projectName: "project-dedupe",
+			sessionName: "visible session",
+			archived: false,
+		});
+
+		const bootstrapResponse = await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
+		expect(bootstrapResponse.ok).toBe(true);
+		const bootstrap = (await bootstrapResponse.json()) as {
+			sessions: Array<{ sessionName?: string; archived: boolean }>;
+		};
+		expect(bootstrap.sessions).toHaveLength(1);
+		expect(bootstrap.sessions[0]).toMatchObject({ sessionName: "visible session", archived: false });
+
+		const wsBootstrap = await new Promise<BrowserWsMessage>((resolve) => {
+			const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/browser`);
+			ws.once("message", (raw) => {
+				resolve(JSON.parse(String(raw)) as BrowserWsMessage);
+				ws.close();
+			});
+		});
+		expect(wsBootstrap.type).toBe("bootstrap");
+		if (wsBootstrap.type === "bootstrap") {
+			expect(wsBootstrap.payload.sessions).toHaveLength(1);
+			expect(wsBootstrap.payload.sessions[0]).toMatchObject({ sessionName: "visible session", archived: false });
+		}
+
+		const detailResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessions[0]!.sessionInstanceId)}`,
+		);
+		expect(detailResponse.ok).toBe(true);
+		const detail = (await detailResponse.json()) as { session: { sessionName?: string; archived: boolean } };
+		expect(detail.session).toMatchObject({ sessionName: "visible session", archived: false });
+	});
+
+	it("maps missing sessions to 404 and read-only prompts to 409", async () => {
+		const dataDir = await makeTempDir("pi-lan-node-errors-data-");
+		const agentDir = await makeTempDir("pi-lan-node-errors-agent-");
+		cleanup.push(() => removeTempDir(dataDir));
+		cleanup.push(() => removeTempDir(agentDir));
+		await seedPiSession({
+			agentDir,
+			cwd: "/tmp/error-project",
+			sessionName: "error session",
+			assistantText: "Error handling seed.",
+		});
+		const port = await getFreePort();
+		const server = await createNodeServer({
+			config: {
+				deviceId: "node-errors",
+				host: "127.0.0.1",
+				port,
+				label: "Error Node",
+				allowPrivateOnly: false,
+				dataDir,
+				piAgentDir: agentDir,
+				rpcLoadExtensions: false,
+				pollIntervalMs: 200,
+				terminalHistoryLines: 50,
+			},
+		});
+		await server.start();
+		cleanup.push(() => server.stop());
+
+		await waitFor(() => server.service.state.sessions.length === 1);
+		const sessionId = server.service.state.sessions[0]!.sessionInstanceId;
+
+		const missingResponse = await fetch(`http://127.0.0.1:${port}/api/sessions/missing-session`);
+		expect(missingResponse.status).toBe(404);
+		expect(await missingResponse.json()).toMatchObject({ error: expect.stringContaining("Unknown session") });
+
+		const promptResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/prompt`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ text: "continue", mode: "normal" }),
+			},
+		);
+		expect(promptResponse.status).toBe(409);
+		expect(await promptResponse.json()).toMatchObject({
+			error: "Session is read-only. Attach it before sending prompts.",
+		});
+	});
+
+	it("refreshes session snapshots when the session file changes on disk", async () => {
+		const dataDir = await makeTempDir("pi-lan-node-scan-data-");
+		const agentDir = await makeTempDir("pi-lan-node-scan-agent-");
+		cleanup.push(() => removeTempDir(dataDir));
+		cleanup.push(() => removeTempDir(agentDir));
+		const sessionFile = await seedPiSession({
+			agentDir,
+			cwd: "/tmp/scan-project",
+			sessionName: "scan refresh",
+			userText: "Initial disk content.",
+			assistantText: "Initial assistant content.",
+		});
+		const port = await getFreePort();
+		const server = await createNodeServer({
+			config: {
+				deviceId: "node-scan",
+				host: "127.0.0.1",
+				port,
+				label: "Scan Node",
+				allowPrivateOnly: false,
+				dataDir,
+				piAgentDir: agentDir,
+				rpcLoadExtensions: false,
+				pollIntervalMs: 200,
+				terminalHistoryLines: 50,
+			},
+		});
+		await server.start();
+		cleanup.push(() => server.stop());
+
+		await waitFor(() => server.service.state.sessions.length === 1);
+		const discovered = server.service.state.sessions[0]!;
+		await appendPiSessionMessage({
+			agentDir,
+			sessionFile,
+			role: "assistant",
+			text: "Updated from disk after the node started.",
+		});
+		await waitFor(() => {
+			const timeline = server.service.state.timelines[discovered.sessionInstanceId] ?? [];
+			return timeline.some((item) => item.text?.includes("Updated from disk after the node started."));
+		});
+	});
+});

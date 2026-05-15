@@ -1,0 +1,11 @@
+{
+	"v": 1,
+	"type": "command.result",
+	"ts": 1710000000004,
+	"payload": {
+		"requestId": "req-1",
+		"sessionInstanceId": "file__macbook-1__L1VzZXJzL2RlbW8vLnBpL2FnZW50L3Nlc3Npb25zL2FwaS1zZXJ2ZXIvc2Vzcy0xLmpzb25s",
+		"success": true,
+		"transport": "rpc"
+	}
+}

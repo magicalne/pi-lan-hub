@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+
+test("mobile node UI uses review-first session drawer and on-demand prompt sheet", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 700 });
+	await page.goto("/");
+	await expect(page.locator("header.app-header")).toContainText("Demo Mac");
+	await expect(page.locator("header.app-header")).toContainText("3 projects");
+	await expect(page.locator("header.app-header")).toContainText("connected");
+	await expect(page.getByTestId("prompt-sheet")).toHaveCount(0);
+	await expect(page.getByTestId("prompt-trigger")).toBeVisible();
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await expect(page.getByTestId("session-tabs-sidebar")).toBeVisible();
+	const tabs = page.locator(".session-tab");
+	await expect(tabs).toHaveCount(3);
+	await expect(tabs.first()).toContainText("mobile-app");
+	await expect(tabs.nth(1)).toContainText("api-server");
+	await expect(tabs.nth(2)).toContainText(/super-long-project/i);
+
+	await page.getByRole("button", { name: /api-server.*auth-refactor/i }).click();
+	await expect(page.locator(".conversation-strip")).toContainText("api-server");
+	await expect(page.getByTestId("attach-session")).toBeVisible();
+	await page.getByTestId("attach-session").click();
+	await expect(page.getByTestId("attach-confirmation")).toContainText("Attach to this session?");
+	await expect(page.getByTestId("attach-confirmation")).toContainText("prompts require explicit control");
+	await page.getByTestId("attach-confirm").click();
+
+	await expect(page.getByTestId("prompt-sheet")).toBeVisible();
+	await expect(page.getByTestId("composer-input")).toBeVisible();
+	await expect(page.getByTestId("composer-send")).toBeInViewport();
+
+	await page.getByTestId("commands-trigger").click();
+	await expect(page.getByTestId("slash-helper-list")).toContainText("/new");
+	await expect(page.getByTestId("slash-helper-list")).toContainText("/compact");
+	await expect(page.getByTestId("slash-helper-list")).toContainText("/review");
+	await page.getByText("/review", { exact: true }).click();
+	await page.getByTestId("skills-trigger").click();
+	await expect(page.getByTestId("skill-helper-list")).toContainText("browser-tools");
+	await page.getByText("browser-tools", { exact: true }).click();
+	await expect(page.getByTestId("composer-input")).toHaveValue(/\/review .*\/skill:browser-tools /);
+
+	await page.getByTestId("model-trigger").click();
+	await expect(page.getByTestId("model-helper-list")).toContainText("GPT-5.4");
+	await page
+		.getByTestId("model-helper-list")
+		.getByRole("button", { name: /GPT-5\.4/i })
+		.click();
+	await expect(page.getByTestId("status-bar")).toContainText("github-copilot/gpt-5.4");
+
+	const chatHistoryBox = await page.getByTestId("chat-history").boundingBox();
+	expect(chatHistoryBox?.height ?? 0).toBeGreaterThan(140);
+
+	await page.getByTestId("composer-input").fill("Continue and summarize the fix.");
+	await page.getByTestId("composer-send").click();
+	await expect(page.getByTestId("prompt-sheet")).toHaveCount(0);
+	await expect(page.getByTestId("chat-history")).toContainText("Working on: Continue and summarize the fix.");
+	await expect(page.getByTestId("composer-stop")).toBeEnabled();
+
+	await page.getByTestId("composer-stop").click();
+	await expect(page.getByTestId("composer-stop")).toHaveCount(0);
+	await expect(page.getByTestId("status-bar")).toContainText("feature/refactor-auth");
+	await expect(page.locator(".status-bar .status-line")).toHaveCount(1);
+	await expect(page.getByTestId("status-bar-line")).toContainText("ctx");
+
+	await page.screenshot({ path: "test-results/mobile-node-ui.png", fullPage: true });
+});
+
+test("failed prompt keeps the draft and shows an inline prompt-sheet error", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 700 });
+	await page.goto("/");
+	await expect(page.locator("header.app-header")).toContainText("Demo Mac");
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await page.getByRole("button", { name: /mobile-app.*push-flow/i }).click();
+	const attachAction = page.getByTestId("attach-session");
+	if (await attachAction.isVisible().catch(() => false)) {
+		await attachAction.click();
+		await page.getByTestId("attach-confirm").click();
+	} else {
+		await page.getByTestId("prompt-trigger").click();
+	}
+	await expect(page.getByTestId("prompt-sheet")).toBeVisible();
+	await page.getByTestId("composer-input").fill("Trigger prompt failure");
+	await page.getByTestId("composer-send").click();
+
+	await expect(page.getByTestId("prompt-sheet")).toBeVisible();
+	await expect(page.getByTestId("composer-input")).toHaveValue("Trigger prompt failure");
+	await expect(page.getByTestId("prompt-sheet-error")).toContainText("Demo node rejected the prompt.");
+});

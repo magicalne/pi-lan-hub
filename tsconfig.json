@@ -1,0 +1,38 @@
+{
+	"compilerOptions": {
+		"target": "ES2023",
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"moduleDetection": "force",
+		"allowImportingTsExtensions": true,
+		"resolveJsonModule": true,
+		"strict": true,
+		"noImplicitOverride": true,
+		"noUncheckedIndexedAccess": true,
+		"exactOptionalPropertyTypes": false,
+		"skipLibCheck": true,
+		"jsx": "react-jsx",
+		"baseUrl": ".",
+		"paths": {
+			"@pi-lan-hub/protocol": ["packages/protocol/src/index.ts"],
+			"@pi-lan-hub/shared": ["packages/shared/src/index.ts"],
+			"@pi-lan-hub/shared/browser": ["packages/shared/src/browser.ts"],
+			"@pi-lan-hub/shared/config": ["packages/shared/src/config.ts"],
+			"@pi-lan-hub/protocol/*": ["packages/protocol/src/*"],
+			"@pi-lan-hub/shared/*": ["packages/shared/src/*"]
+		},
+		"types": ["bun-types", "node", "vitest/globals"]
+	},
+	"include": [
+		"AGENTS.md",
+		"apps/**/*.ts",
+		"apps/**/*.tsx",
+		"packages/**/*.ts",
+		"packages/**/*.tsx",
+		"scripts/**/*.ts",
+		"tests/**/*.ts",
+		"tests/**/*.tsx",
+		"extensions/**/*.ts",
+		"playwright.config.ts"
+	]
+}

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.pi-lan-hub.node</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/bun</string>
+    <string>run</string>
+    <string>apps/node/src/cli.ts</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/you/Workspace/opensource/pi-lan-hub</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/pi-lan-hub-node.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/pi-lan-hub-node.err.log</string>
+</dict>
+</plist>

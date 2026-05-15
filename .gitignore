@@ -1,0 +1,17 @@
+node_modules
+bun.lockb
+.env
+.env.*
+*.log
+*.bun-build
+.DS_Store
+coverage
+playwright-report
+test-results
+.tmp
+.generated
+apps/web/dist
+apps/hub/dist
+apps/node/dist
+packages/protocol/dist
+packages/shared/dist

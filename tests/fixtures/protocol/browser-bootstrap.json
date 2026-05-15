@@ -1,0 +1,25 @@
+{
+	"v": 1,
+	"type": "bootstrap",
+	"ts": 1710000000000,
+	"payload": {
+		"devices": [
+			{
+				"deviceId": "macbook-1",
+				"hostname": "macbook-1.local",
+				"label": "MacBook Pro",
+				"platform": "darwin",
+				"nodeVersion": "bun-1.3.12",
+				"lastSeenAt": 1710000000000,
+				"connected": true
+			}
+		],
+		"sessions": [],
+		"timelines": {},
+		"commands": {},
+		"meta": {
+			"serverStartedAt": 1710000000000,
+			"generatedAt": 1710000000000
+		}
+	}
+}
