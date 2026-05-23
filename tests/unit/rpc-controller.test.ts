@@ -69,7 +69,7 @@ describe("rpc controller helpers", () => {
 				},
 			],
 			{ provider: "openai", id: "gpt-5.4" },
-			["openai/gpt-5.4", "deepseek/deepseek-v4-pro"],
+			{ enabledModels: ["openai/gpt-5.4", "deepseek/deepseek-v4-pro"] },
 		);
 
 		expect(options).toEqual([
@@ -86,6 +86,39 @@ describe("rpc controller helpers", () => {
 				selected: false,
 				selectable: false,
 				settingsRef: "deepseek/deepseek-v4-pro",
+				unavailableReason: "Listed in settings.json but not found in the current pi model registry.",
+			}),
+		]);
+	});
+
+	it("keeps settings-driven placeholders instead of falling back to runtime models when no pattern matches", () => {
+		const options = helperModelOptions(
+			[
+				{
+					provider: "openai",
+					id: "gpt-5.4",
+					name: "GPT-5.4",
+					contextWindow: 400000,
+					reasoning: true,
+				},
+			],
+			{ provider: "openai", id: "gpt-5.4" },
+			{ enabledModels: ["glm-5.1", "github-copilot/gpt-5.5"] },
+		);
+
+		expect(options).toEqual([
+			expect.objectContaining({
+				provider: "settings",
+				modelId: "glm-5.1",
+				selectable: false,
+				settingsRef: "glm-5.1",
+				unavailableReason: "Pattern from settings.json did not match any models in the current pi model registry.",
+			}),
+			expect.objectContaining({
+				provider: "github-copilot",
+				modelId: "gpt-5.5",
+				selectable: false,
+				settingsRef: "github-copilot/gpt-5.5",
 				unavailableReason: "Listed in settings.json but not found in the current pi model registry.",
 			}),
 		]);

@@ -52,6 +52,8 @@ Run the stable long-running service:
 This binary is the stable daily-use entrypoint.
 When you want to roll out an update, build a new binary and restart it.
 
+When the node is running from the CLI or launcher entrypoint, the web UI can also request a restart of that process on the same port. This is intended for trusted-LAN use from a phone when terminal access is inconvenient.
+
 ### Useful launcher flags
 
 - `--repo-root <path>` - checkout containing `node_modules` and `apps/`
@@ -111,34 +113,6 @@ It proxies browser API and WebSocket traffic to the node at `http://127.0.0.1:83
 PI_NODE_URL=http://127.0.0.1:9000 bun run dev:web
 ```
 
-## Voice input on LAN HTTP
-
-Voice prompting uses the local `dictation` service through the node:
-
-- browser uploads audio to `POST /api/stt/transcribe`
-- node forwards it to local `dictation`
-- transcript is inserted into the composer for review
-
-Important browser limitation:
-
-- **in-page mic recording** uses `getUserMedia()` + `MediaRecorder`
-- those APIs require a **secure context** (`https://`, `localhost`, or `127.0.0.1`)
-- a phone visiting `http://<mac-lan-ip>:8347` is **not** a secure context
-
-So on plain LAN HTTP from a phone, pi-lan-hub cannot force in-page recording.
-The browser fallback is a file/capture input, which usually opens the OS recorder or audio picker:
-
-- Android Chrome / Brave: usually opens the system recorder flow
-- iOS Safari: usually opens Files / Voice Memos style picker flow
-
-This is expected browser behavior, not a pi-lan-hub page.
-
-If you want to use voice prompting on LAN HTTP today, the supported behavior is:
-
-1. tap the mic/upload affordance
-2. record or pick audio through the browser / OS flow
-3. let pi-lan-hub upload that file to `dictation`
-4. review the transcript in the composer before sending
 
 ## Network note
 

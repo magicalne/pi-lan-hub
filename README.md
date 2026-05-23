@@ -96,7 +96,10 @@ PI_NODE_URL=http://127.0.0.1:8348 bun run --cwd apps/web dev -- --host 0.0.0.0 -
 
 - left sidebar with one session tab per project
 - markdown chat history
-- sticky prompt composer with stop/model/slash/skill helpers
+- sticky prompt composer with stop/model/thinking/slash/skill helpers
+- full-screen mobile-friendly model and thinking pickers sourced from pi runtime + `settings.json`
+- full-screen helper pickers for slash commands and skills
+- trusted-LAN node restart action for CLI/launcher-managed nodes
 - dense bottom status bar
 - mobile-first dark UI
 

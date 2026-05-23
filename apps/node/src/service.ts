@@ -6,6 +6,7 @@ import {
 	type SessionDetail,
 	type SessionHelpers,
 	type SessionRecord,
+	type ThinkingLevel,
 	createEnvelope,
 } from "@pi-lan-hub/protocol";
 import {
@@ -123,9 +124,9 @@ export class NodeService {
 		this.restorePiAgentDir();
 	}
 
-	registerBrowser(ws: WebSocket, extras: Partial<Pick<AppState, "stt">> = {}): void {
+	registerBrowser(ws: WebSocket): void {
 		this.browserClients.add(ws);
-		sendWs(ws, createEnvelope("bootstrap", projectBrowserState(this.state, extras)));
+		sendWs(ws, createEnvelope("bootstrap", projectBrowserState(this.state)));
 	}
 
 	unregisterBrowser(ws: WebSocket): void {
@@ -450,6 +451,7 @@ export class NodeService {
 		if (!controller) {
 			return {
 				models: [],
+				thinkingLevels: [],
 				nativeCommands: [],
 				slashCommands: [],
 				skills: [],
@@ -678,6 +680,31 @@ export class NodeService {
 			};
 		}
 		const result = await controller.setModel(provider, modelId);
+		const payload: CommandResultPayload = {
+			requestId: crypto.randomUUID(),
+			sessionInstanceId,
+			success: result.success,
+			transport: "rpc",
+			error: result.error,
+		};
+		if (payload.success) {
+			this.updateAttachedSessionState(sessionInstanceId);
+		}
+		return payload;
+	}
+
+	async setSessionThinkingLevel(sessionInstanceId: string, level: ThinkingLevel): Promise<CommandResultPayload> {
+		const controller = this.controllers.get(sessionInstanceId);
+		if (!controller) {
+			return {
+				requestId: crypto.randomUUID(),
+				sessionInstanceId,
+				success: false,
+				transport: "rpc",
+				error: "Attach the session before changing the thinking level.",
+			};
+		}
+		const result = await controller.setThinkingLevel(level);
 		const payload: CommandResultPayload = {
 			requestId: crypto.randomUUID(),
 			sessionInstanceId,

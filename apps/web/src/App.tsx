@@ -1,4 +1,4 @@
-import type { CommandResultPayload, PromptMode, SessionHelpers } from "@pi-lan-hub/protocol";
+import type { CommandResultPayload, PromptMode, SessionHelpers, ThinkingLevel } from "@pi-lan-hub/protocol";
 import {
 	abbreviatePath,
 	capabilitiesToLabels,
@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type UiActionResult, actionError, apiFetch, okActionResult } from "./api.ts";
 import { MessageCard } from "./components/MessageCard.tsx";
+import { NodeActionsSheet } from "./components/NodeActionsSheet.tsx";
 import { PromptSheet } from "./components/PromptSheet.tsx";
 import { SessionTab } from "./components/SessionTab.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
@@ -25,10 +26,13 @@ export function App() {
 	const [isDetaching, setIsDetaching] = useState(false);
 	const [isStopping, setIsStopping] = useState(false);
 	const [isSwitchingModel, setIsSwitchingModel] = useState(false);
+	const [isSwitchingThinking, setIsSwitchingThinking] = useState(false);
+	const [isRestarting, setIsRestarting] = useState(false);
 	const [drawerOpen, setDrawerOpen] = useState(() => window.innerWidth >= 900);
 	const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= 900);
 	const [composerOpen, setComposerOpen] = useState(false);
 	const [attachDialogOpen, setAttachDialogOpen] = useState(false);
+	const [nodeActionsOpen, setNodeActionsOpen] = useState(false);
 	const [sessionFilter, setSessionFilter] = useState("");
 	const chatScrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottomRef = useRef(true);
@@ -56,12 +60,13 @@ export function App() {
 	const helpers: SessionHelpers = selectedSession
 		? (helpersBySessionId[selectedSession.sessionInstanceId] ?? {
 				models: [],
+				thinkingLevels: [],
 				nativeCommands: [],
 				slashCommands: [],
 				skills: [],
 				requiresAttach: selectedSession.controlState !== "attached",
 			})
-		: { models: [], nativeCommands: [], slashCommands: [], skills: [], requiresAttach: true };
+		: { models: [], thinkingLevels: [], nativeCommands: [], slashCommands: [], skills: [], requiresAttach: true };
 	const deviceLabel = state.devices[0]?.label ?? state.devices[0]?.hostname ?? "pi node";
 	const selectedSessionKey = selectedSession?.sessionInstanceId ?? null;
 	const selectedSessionControlState = selectedSession?.controlState ?? "read-only";
@@ -69,6 +74,7 @@ export function App() {
 	const helperRefreshKey = `${selectedSessionKey ?? ""}:${selectedSessionControlState}:${selectedSessionModel}`;
 	const lastTimelineSignature = `${timeline.length}:${timeline.at(-1)?.id ?? ""}:${timeline.at(-1)?.text ?? ""}`;
 	const displayError = actionErrorMessage ?? connectionError;
+	const canRestartNode = state.meta.canRestart === true;
 
 	const refreshSelectedHelpers = useCallback(async (sessionId: string) => {
 		const nextHelpers = await apiFetch<SessionHelpers>(`/api/sessions/${encodeURIComponent(sessionId)}/helpers`);
@@ -298,6 +304,55 @@ export function App() {
 		[refreshSelectedHelpers, selectedSession],
 	);
 
+	const handleThinkingLevelChange = useCallback(
+		async (level: ThinkingLevel): Promise<UiActionResult> => {
+			if (!selectedSession) {
+				return { ok: false, error: "No session selected." };
+			}
+			setActionErrorMessage(undefined);
+			setIsSwitchingThinking(true);
+			try {
+				const result = await apiFetch<CommandResultPayload>(
+					`/api/sessions/${encodeURIComponent(selectedSession.sessionInstanceId)}/thinking`,
+					{
+						method: "POST",
+						body: JSON.stringify({ level }),
+					},
+				);
+				if (!result.success) {
+					throw new Error(result.error ?? "Thinking-level change failed.");
+				}
+				return okActionResult;
+			} catch (error) {
+				const result = actionError(error);
+				setActionErrorMessage(result.error);
+				return result;
+			} finally {
+				setIsSwitchingThinking(false);
+			}
+		},
+		[selectedSession],
+	);
+
+	const handleRestartNode = useCallback(async (): Promise<UiActionResult> => {
+		setActionErrorMessage(undefined);
+		setIsRestarting(true);
+		try {
+			await apiFetch<{ ok: true; restarting: true }>("/api/node/restart", {
+				method: "POST",
+				body: JSON.stringify({ confirmRestart: true }),
+			});
+			setNodeActionsOpen(false);
+			return okActionResult;
+		} catch (error) {
+			const result = actionError(error);
+			setActionErrorMessage(result.error);
+			return result;
+		} finally {
+			setIsRestarting(false);
+		}
+	}, []);
+
 	const openPromptSheet = useCallback(() => {
 		if (!selectedSession) return;
 		setActionErrorMessage(undefined);
@@ -364,6 +419,18 @@ export function App() {
 				<div className="topbar-status">
 					<div className={`status-pill ${statusClass(serverStatus)}`}>{serverStatus}</div>
 					<div className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</div>
+					{canRestartNode ? (
+						<button
+							type="button"
+							className="icon-button topbar-action"
+							onClick={() => setNodeActionsOpen(true)}
+							data-testid="node-actions-trigger"
+							aria-label="Open node actions"
+							title="Node actions"
+						>
+							↻
+						</button>
+					) : null}
 				</div>
 			</header>
 
@@ -488,7 +555,10 @@ export function App() {
 								<span>Read-only — attach to send prompts.</span>
 							</div>
 						) : null}
-						<StatusBar session={selectedSession} />
+						<StatusBar
+							session={selectedSession}
+							onExpand={canRestartNode ? () => setNodeActionsOpen(true) : undefined}
+						/>
 						<div className={`prompt-trigger-row ${selectedSession.isStreaming ? "busy" : ""}`}>
 							<button
 								type="button"
@@ -538,11 +608,21 @@ export function App() {
 					onStop={handleStop}
 					onDetach={handleDetach}
 					onModelChange={handleModelChange}
+					onThinkingLevelChange={handleThinkingLevelChange}
 					isStopping={isStopping}
 					isDetaching={isDetaching}
 					isSwitchingModel={isSwitchingModel}
+					isSwitchingThinking={isSwitchingThinking}
 					isSending={isSending}
-					sttConfig={state.stt}
+				/>
+			) : null}
+
+			{nodeActionsOpen ? (
+				<NodeActionsSheet
+					onClose={() => setNodeActionsOpen(false)}
+					onRestart={handleRestartNode}
+					isRestarting={isRestarting}
+					errorMessage={displayError}
 				/>
 			) : null}
 

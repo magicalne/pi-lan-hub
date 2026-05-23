@@ -86,6 +86,7 @@
 				"unavailableReason": "Listed in settings.json but not found in the current pi model registry."
 			}
 		],
+		"thinkingLevels": ["off", "minimal", "low", "medium", "high"],
 		"nativeCommands": [
 			{
 				"name": "new",

@@ -6,8 +6,13 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await expect(page.locator("header.app-header")).toContainText("Demo Mac");
 	await expect(page.locator("header.app-header")).toContainText("3 projects");
 	await expect(page.locator("header.app-header")).toContainText("connected");
+	await expect(page.getByTestId("node-actions-trigger")).toBeVisible();
 	await expect(page.getByTestId("prompt-sheet")).toHaveCount(0);
 	await expect(page.getByTestId("prompt-trigger")).toBeVisible();
+	await page.getByTestId("node-actions-trigger").click();
+	await expect(page.getByTestId("node-actions-sheet")).toContainText("Restart this node?");
+	await page.getByRole("button", { name: /cancel/i }).click();
+	await expect(page.getByTestId("node-actions-sheet")).toHaveCount(0);
 
 	await page.getByTestId("session-drawer-toggle").click();
 	await expect(page.getByTestId("session-tabs-sidebar")).toBeVisible();
@@ -30,22 +35,40 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await expect(page.getByTestId("composer-send")).toBeInViewport();
 
 	await page.getByTestId("commands-trigger").click();
-	await expect(page.getByTestId("slash-helper-list")).toContainText("/new");
-	await expect(page.getByTestId("slash-helper-list")).toContainText("/compact");
-	await expect(page.getByTestId("slash-helper-list")).toContainText("/review");
-	await page.getByText("/review", { exact: true }).click();
+	await expect(page.getByTestId("commands-selector-dialog")).toContainText("Slash commands");
+	await expect(page.getByTestId("commands-selector-dialog")).toContainText("/new");
+	await expect(page.getByTestId("commands-selector-dialog")).toContainText("/compact");
+	await expect(page.getByTestId("commands-selector-dialog")).toContainText("/review");
+	await page
+		.getByTestId("commands-selector-dialog")
+		.getByRole("button", { name: /\/review/i })
+		.click();
 	await page.getByTestId("skills-trigger").click();
-	await expect(page.getByTestId("skill-helper-list")).toContainText("browser-tools");
-	await page.getByText("browser-tools", { exact: true }).click();
+	await expect(page.getByTestId("skills-selector-dialog")).toContainText("Skills");
+	await expect(page.getByTestId("skills-selector-dialog")).toContainText("browser-tools");
+	await page
+		.getByTestId("skills-selector-dialog")
+		.getByRole("button", { name: /browser-tools/i })
+		.click();
 	await expect(page.getByTestId("composer-input")).toHaveValue(/\/review .*\/skill:browser-tools /);
 
 	await page.getByTestId("model-trigger").click();
-	await expect(page.getByTestId("model-helper-list")).toContainText("GPT-5.4");
+	await expect(page.getByTestId("model-selector-dialog")).toContainText("Models from settings.json");
+	await expect(page.getByTestId("model-selector-dialog")).toContainText("GPT-5.4");
 	await page
-		.getByTestId("model-helper-list")
+		.getByTestId("model-selector-dialog")
 		.getByRole("button", { name: /GPT-5\.4/i })
 		.click();
 	await expect(page.getByTestId("status-bar")).toContainText("github-copilot/gpt-5.4");
+
+	await page.getByTestId("thinking-trigger").click();
+	await expect(page.getByTestId("thinking-selector-dialog")).toContainText("Reasoning depth");
+	await expect(page.getByTestId("thinking-selector-dialog")).toContainText("X-High");
+	await page
+		.getByTestId("thinking-selector-dialog")
+		.getByRole("button", { name: /X-High/i })
+		.click();
+	await expect(page.getByTestId("status-bar")).toContainText("xhigh");
 
 	const chatHistoryBox = await page.getByTestId("chat-history").boundingBox();
 	expect(chatHistoryBox?.height ?? 0).toBeGreaterThan(140);
@@ -53,7 +76,8 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await page.getByTestId("composer-input").fill("Continue and summarize the fix.");
 	await page.getByTestId("composer-send").click();
 	await expect(page.getByTestId("prompt-sheet")).toHaveCount(0);
-	await expect(page.getByTestId("chat-history")).toContainText("Working on: Continue and summarize the fix.");
+	await expect(page.getByTestId("chat-history")).not.toContainText("Working on: Continue and summarize the fix.");
+	await expect(page.locator(".message-card.streaming")).toHaveCount(0);
 	await expect(page.getByTestId("composer-stop")).toBeEnabled();
 
 	await page.getByTestId("composer-stop").click();

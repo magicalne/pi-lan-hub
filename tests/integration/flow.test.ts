@@ -85,6 +85,10 @@ describe("node-only session-folder + rpc integration", () => {
 					return {
 						getOverlay: () => overlay,
 						async getHelpers(): Promise<SessionHelpers> {
+							const thinkingLevels: SessionHelpers["thinkingLevels"] =
+								overlay.model === "openai/gpt-5.4"
+									? ["off", "minimal", "low", "medium", "high", "xhigh"]
+									: ["off", "minimal", "low", "medium", "high"];
 							return {
 								models: [
 									{
@@ -104,6 +108,7 @@ describe("node-only session-folder + rpc integration", () => {
 										selected: overlay.model === "openai/gpt-5.4",
 									},
 								],
+								thinkingLevels,
 								nativeCommands: [
 									{
 										name: "new",
@@ -213,6 +218,15 @@ describe("node-only session-folder + rpc integration", () => {
 							options.onState(overlay);
 							return { success: true };
 						},
+						async setThinkingLevel(level) {
+							overlay = {
+								...overlay,
+								thinkingLevel: level,
+								lastEventAt: Date.now(),
+							};
+							options.onState(overlay);
+							return { success: true };
+						},
 						async dispose() {},
 					};
 				},
@@ -283,6 +297,7 @@ describe("node-only session-folder + rpc integration", () => {
 		expect(helpersResponse.ok).toBe(true);
 		const helpers = (await helpersResponse.json()) as SessionHelpers;
 		expect(helpers.models.map((item) => item.label)).toContain("GPT-5.4");
+		expect(helpers.thinkingLevels).toEqual(["off", "minimal", "low", "medium", "high"]);
 		expect(helpers.nativeCommands.map((item) => item.insertText)).toContain("/compact ");
 		expect(helpers.slashCommands[0]?.insertText).toBe("/review ");
 		expect(helpers.skills[0]?.insertText).toBe("/skill:browser-tools ");
@@ -309,6 +324,26 @@ describe("node-only session-folder + rpc integration", () => {
 		await waitFor(
 			() =>
 				server.service.state.sessions.find((item) => item.sessionInstanceId === sessionId)?.model === "openai/gpt-5.4",
+		);
+		const refreshedHelpersResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/helpers`,
+		);
+		expect(refreshedHelpersResponse.ok).toBe(true);
+		const refreshedHelpers = (await refreshedHelpersResponse.json()) as SessionHelpers;
+		expect(refreshedHelpers.thinkingLevels).toContain("xhigh");
+
+		const thinkingResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/thinking`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ level: "xhigh" }),
+			},
+		);
+		expect(thinkingResponse.ok).toBe(true);
+		await waitFor(
+			() =>
+				server.service.state.sessions.find((item) => item.sessionInstanceId === sessionId)?.thinkingLevel === "xhigh",
 		);
 
 		const promptResponse = await fetch(
@@ -519,6 +554,64 @@ describe("node-only session-folder + rpc integration", () => {
 		expect(await promptResponse.json()).toMatchObject({
 			error: "Session is read-only. Attach it before sending prompts.",
 		});
+	});
+
+	it("exposes remote restart capability and accepts a confirmed restart request", async () => {
+		const dataDir = await makeTempDir("pi-lan-node-restart-data-");
+		const agentDir = await makeTempDir("pi-lan-node-restart-agent-");
+		cleanup.push(() => removeTempDir(dataDir));
+		cleanup.push(() => removeTempDir(agentDir));
+		await seedPiSession({
+			agentDir,
+			cwd: "/tmp/restart-project",
+			sessionName: "restart session",
+			assistantText: "Restart seed.",
+		});
+		const port = await getFreePort();
+		let restartRequests = 0;
+		const server = await createNodeServer({
+			config: {
+				deviceId: "node-restart",
+				host: "127.0.0.1",
+				port,
+				label: "Restart Node",
+				allowPrivateOnly: false,
+				dataDir,
+				piAgentDir: agentDir,
+				rpcLoadExtensions: false,
+				pollIntervalMs: 200,
+				terminalHistoryLines: 50,
+			},
+			lifecycle: {
+				canRestart: true,
+				async requestRestart() {
+					restartRequests += 1;
+				},
+			},
+		});
+		await server.start();
+		cleanup.push(() => server.stop());
+
+		await waitFor(() => server.service.state.sessions.length === 1);
+		const bootstrapResponse = await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
+		const bootstrap = (await bootstrapResponse.json()) as { meta: { canRestart?: boolean } };
+		expect(bootstrap.meta.canRestart).toBe(true);
+
+		const deniedResponse = await fetch(`http://127.0.0.1:${port}/api/node/restart`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ confirmRestart: false }),
+		});
+		expect(deniedResponse.status).toBe(409);
+		expect(restartRequests).toBe(0);
+
+		const restartResponse = await fetch(`http://127.0.0.1:${port}/api/node/restart`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ confirmRestart: true }),
+		});
+		expect(restartResponse.status).toBe(202);
+		await waitFor(() => restartRequests === 1);
 	});
 
 	it("refreshes session snapshots when the session file changes on disk", async () => {

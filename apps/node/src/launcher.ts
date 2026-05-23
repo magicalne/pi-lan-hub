@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaultDataDir, ensureDir } from "@pi-lan-hub/shared";
+import { maybeWaitForRestartParent } from "./restart-controller.ts";
 
 function parseArgs(argv: string[]): Map<string, string | boolean> {
 	const flags = new Map<string, string | boolean>();
@@ -150,6 +151,7 @@ function nodeArgv(options: {
 }
 
 async function runLauncher(flags: Map<string, string | boolean>) {
+	await maybeWaitForRestartParent(flags);
 	const repoRoot = repoRootFromFlags(flags);
 	const nodeCommand = stringFlag(flags, "node-command") ?? Bun.which("node") ?? undefined;
 	applyRuntimePath(nodeCommand);
@@ -168,7 +170,13 @@ async function runLauncher(flags: Map<string, string | boolean>) {
 			allowPublic: flags.get("allow-public") === true,
 			noRpcExtensions: flags.get("no-rpc-extensions") === true,
 		}),
-		{ cwd: repoRoot },
+		{
+			cwd: repoRoot,
+			restartCommand: {
+				command: process.argv[0] ?? process.execPath,
+				args: process.argv.slice(1),
+			},
+		},
 	);
 	for (const line of nodeStartupLines(config, configPath)) {
 		console.log(line);

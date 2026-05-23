@@ -1,12 +1,17 @@
 import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
-import { AttachSessionRequestSchema, PromptRequestSchema, SetSessionModelRequestSchema } from "@pi-lan-hub/protocol";
-import { type NodeConfig, SttNodeConfigSchema, projectBrowserState, selectSessionTabs } from "@pi-lan-hub/shared";
+import {
+	AttachSessionRequestSchema,
+	PromptRequestSchema,
+	SetSessionModelRequestSchema,
+	SetSessionThinkingLevelRequestSchema,
+} from "@pi-lan-hub/protocol";
+import { type NodeConfig, projectBrowserState, selectSessionTabs } from "@pi-lan-hub/shared";
 import fastify from "fastify";
 import { ForbiddenError, messageForError, statusCodeForError } from "./errors.ts";
+import type { NodeServerLifecycle } from "./restart-controller.ts";
 import { NodeService, type NodeServiceDependencies } from "./service.ts";
-import { SttRuntime } from "./stt/runtime.ts";
 
 function isPrivateIp(ip: string | undefined): boolean {
 	if (!ip) return false;
@@ -22,27 +27,22 @@ function isPrivateIp(ip: string | undefined): boolean {
 export type CreateNodeServerOptions = {
 	config: NodeConfig;
 	serviceDependencies?: NodeServiceDependencies;
+	lifecycle?: NodeServerLifecycle;
 };
 
-export async function createNodeServer({ config, serviceDependencies }: CreateNodeServerOptions) {
+export async function createNodeServer({ config, serviceDependencies, lifecycle }: CreateNodeServerOptions) {
 	const service = new NodeService(config, serviceDependencies);
-	const sttConfig = config.stt ?? SttNodeConfigSchema.parse({});
-	const stt = new SttRuntime(sttConfig);
+	if (lifecycle?.canRestart) {
+		service.state = {
+			...service.state,
+			meta: {
+				...service.state.meta,
+				canRestart: true,
+			},
+		};
+	}
 	const app = fastify({ logger: true, routerOptions: { maxParamLength: 4096 }, forceCloseConnections: true });
 	await app.register(fastifyWebsocket);
-
-	// Accept raw audio bodies for STT uploads. Cap at the configured maxBytes plus a small margin.
-	app.addContentTypeParser(
-		/^audio\//,
-		{ parseAs: "buffer", bodyLimit: sttConfig.dictation.maxBytes + 1024 },
-		(_req, body, done) => done(null, body),
-	);
-	app.addContentTypeParser(
-		"application/octet-stream",
-		{ parseAs: "buffer", bodyLimit: sttConfig.dictation.maxBytes + 1024 },
-		(_req, body, done) => done(null, body),
-	);
-
 	const webRoot = config.webDistDir && existsSync(config.webDistDir) ? config.webDistDir : undefined;
 	if (webRoot) {
 		await app.register(fastifyStatic, {
@@ -98,18 +98,11 @@ export async function createNodeServer({ config, serviceDependencies }: CreateNo
 		sessions: selectSessionTabs(service.state.sessions).length,
 		attached: service.state.sessions.filter((session) => session.controlState === "attached").length,
 		device: service.state.devices[0] ?? null,
+		canRestart: Boolean(lifecycle?.canRestart),
 	}));
 
 	app.get("/api/bootstrap", async (request, reply) => {
-		return runBrowserRoute(
-			request,
-			reply,
-			async () => {
-				const sttSnapshot = stt.enabled ? await stt.snapshot() : undefined;
-				return projectBrowserState(service.state, sttSnapshot ? { stt: sttSnapshot } : undefined);
-			},
-			403,
-		);
+		return runBrowserRoute(request, reply, async () => projectBrowserState(service.state), 403);
 	});
 
 	app.get("/api/sessions", async (request, reply) => {
@@ -219,56 +212,50 @@ export async function createNodeServer({ config, serviceDependencies }: CreateNo
 		);
 	});
 
-	app.get("/api/stt/config", async (request, reply) => {
-		return runBrowserRoute(request, reply, async () => await stt.snapshot(), 403);
+	app.post("/api/sessions/:id/thinking", async (request, reply) => {
+		return runBrowserRoute(
+			request,
+			reply,
+			async () => {
+				const sessionId = (request.params as { id: string }).id;
+				const body = SetSessionThinkingLevelRequestSchema.parse(request.body ?? {});
+				const result = await service.setSessionThinkingLevel(sessionId, body.level);
+				if (!result.success) {
+					return reply.status(409).send(result);
+				}
+				return result;
+			},
+			400,
+		);
 	});
 
-	app.post("/api/stt/transcribe", async (request, reply) => {
-		try {
-			assertBrowserAccess(request);
-			if (!stt.enabled) {
-				return reply.status(503).send({ ok: false, error: "STT disabled in node config" });
-			}
-			const contentType = (request.headers["content-type"] as string | undefined) ?? "";
-			if (!stt.isMimeAccepted(contentType)) {
-				return reply.status(415).send({ ok: false, error: `unsupported content-type: ${contentType || "missing"}` });
-			}
-			const raw = request.body;
-			const buffer = Buffer.isBuffer(raw)
-				? raw
-				: raw instanceof Uint8Array
-					? Buffer.from(raw)
-					: typeof raw === "string"
-						? Buffer.from(raw, "binary")
-						: null;
-			if (!buffer) {
-				return reply.status(400).send({ ok: false, error: "empty audio body" });
-			}
-			if (buffer.length === 0) {
-				return reply.status(400).send({ ok: false, error: "empty audio body" });
-			}
-			if (buffer.length > stt.maxBytes) {
-				return reply
-					.status(413)
-					.send({ ok: false, error: `audio body too large (${buffer.length} > ${stt.maxBytes})` });
-			}
-			const correctParam = (request.query as Record<string, string | undefined> | undefined)?.correct;
-			const correct = correctParam ? correctParam !== "false" : true;
-			const result = await stt.transcribe(buffer, contentType, correct);
-			if (!result.ok) {
-				return reply.status(502).send(result);
-			}
-			return result;
-		} catch (error) {
-			return reply.status(statusCodeForError(error, 400)).send({ ok: false, error: messageForError(error) });
-		}
+	app.post("/api/node/restart", async (request, reply) => {
+		return runBrowserRoute(
+			request,
+			reply,
+			async () => {
+				const body = (request.body ?? {}) as { confirmRestart?: boolean };
+				if (body.confirmRestart !== true) {
+					return reply.status(409).send({ ok: false, error: "Restart requires explicit confirmation." });
+				}
+				if (!lifecycle?.canRestart) {
+					return reply.status(503).send({ ok: false, error: "Remote restart is unavailable for this node process." });
+				}
+				reply.raw.once("finish", () => {
+					void lifecycle.requestRestart().catch((error) => {
+						app.log.error({ err: error }, "Failed to restart node process");
+					});
+				});
+				return reply.status(202).send({ ok: true, restarting: true });
+			},
+			400,
+		);
 	});
 
 	app.get("/ws/browser", { websocket: true }, async (socket, request) => {
 		try {
 			assertBrowserAccess(request);
-			const sttSnapshot = stt.enabled ? await stt.snapshot() : undefined;
-			service.registerBrowser(socket, sttSnapshot ? { stt: sttSnapshot } : undefined);
+			service.registerBrowser(socket);
 			socket.on("close", () => service.unregisterBrowser(socket));
 		} catch {
 			socket.close();

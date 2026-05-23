@@ -8,6 +8,7 @@ import {
 	readJsonFile,
 	writeJsonFile,
 } from "@pi-lan-hub/shared";
+import { type RestartCommand, createSelfRestartLifecycle, maybeWaitForRestartParent } from "./restart-controller.ts";
 import { createNodeServer } from "./server.ts";
 
 export type NodeCliArgMap = Map<string, string | boolean>;
@@ -54,28 +55,6 @@ export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: 
 	}
 
 	const fileConfig = readJsonFile(configPath, NodeConfigSchema);
-	const envStt = {
-		enabled: Bun.env.PI_HUB_STT_ENABLED ? Bun.env.PI_HUB_STT_ENABLED !== "false" : undefined,
-		dictation: {
-			baseUrl: Bun.env.PI_HUB_STT_DICTATION_URL,
-			token: Bun.env.PI_HUB_STT_DICTATION_TOKEN ?? Bun.env.DICTATION_SERVER_TOKEN,
-		},
-	};
-	const baseStt = fileConfig.stt ?? {
-		enabled: true,
-		provider: "dictation" as const,
-		dictation: {} as Record<string, never>,
-	};
-	const mergedStt = {
-		...baseStt,
-		...(envStt.enabled !== undefined ? { enabled: envStt.enabled } : {}),
-		dictation: {
-			...(baseStt.dictation ?? {}),
-			...(envStt.dictation.baseUrl ? { baseUrl: envStt.dictation.baseUrl } : {}),
-			...(envStt.dictation.token ? { token: envStt.dictation.token } : {}),
-		},
-	};
-
 	const config = NodeConfigSchema.parse({
 		...fileConfig,
 		host: typeof args.get("host") === "string" ? String(args.get("host")) : fileConfig.host,
@@ -93,16 +72,19 @@ export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: 
 			typeof args.get("poll-interval-ms") === "string"
 				? Number(args.get("poll-interval-ms"))
 				: fileConfig.pollIntervalMs,
-		stt: mergedStt,
 	});
-
 	return { config, configPath };
 }
 
-export async function startNodeServerFromArgv(argv: string[], options: { cwd?: string; hostname?: string } = {}) {
+export async function startNodeServerFromArgv(
+	argv: string[],
+	options: { cwd?: string; hostname?: string; restartCommand?: RestartCommand } = {},
+) {
 	const args = parseNodeCliArgs(argv);
+	await maybeWaitForRestartParent(args);
 	const { config, configPath } = resolveNodeConfigFromArgs(args, options);
-	const server = await createNodeServer({ config });
+	const lifecycle = options.restartCommand ? createSelfRestartLifecycle(options.restartCommand) : undefined;
+	const server = await createNodeServer({ config, lifecycle });
 	await server.start();
 	writeJsonFile(configPath, config);
 	return { server, config, configPath };

@@ -8,10 +8,18 @@ export type RpcModel = {
 	reasoning?: boolean;
 };
 
+export type ModelSettingsConfig = {
+	enabledModels?: string[];
+	defaultProvider?: string;
+	defaultModel?: string;
+};
+
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
 const DATE_SUFFIX_PATTERN = /-\d{8}$/;
 const GLOB_PATTERN = /[*?[]/;
-const UNAVAILABLE_MODEL_MESSAGE = "Listed in settings.json but not found in the current pi model registry.";
+const UNAVAILABLE_EXACT_MODEL_MESSAGE = "Listed in settings.json but not found in the current pi model registry.";
+const UNAVAILABLE_PATTERN_MESSAGE =
+	"Pattern from settings.json did not match any models in the current pi model registry.";
 
 function isValidThinkingLevel(value: string): boolean {
 	return THINKING_LEVELS.has(value);
@@ -160,7 +168,7 @@ function stripThinkingSuffix(pattern: string, runtimeModels: RpcModel[]): string
 function normalizedSettingsRef(pattern: string, runtimeModels: RpcModel[]): string | undefined {
 	const exactMatch = findExactRuntimeModelReferenceMatch(pattern, runtimeModels);
 	if (exactMatch) return modelRef(exactMatch);
-	const basePattern = stripThinkingSuffix(pattern, runtimeModels);
+	const basePattern = stripThinkingSuffix(pattern, runtimeModels).trim();
 	const slashIndex = basePattern.indexOf("/");
 	if (slashIndex === -1) return undefined;
 	const provider = basePattern.slice(0, slashIndex).trim();
@@ -188,21 +196,26 @@ function optionFromRuntimeModel(
 	};
 }
 
-function unavailableOption(settingsRef: string, currentRef: string | undefined): ModelOption | null {
-	const slashIndex = settingsRef.indexOf("/");
-	if (slashIndex === -1) return null;
-	const provider = settingsRef.slice(0, slashIndex).trim();
-	const modelId = settingsRef.slice(slashIndex + 1).trim();
+function unavailableOption(
+	settingsRef: string,
+	currentRef: string | undefined,
+	unavailableReason: string,
+): ModelOption | null {
+	const trimmedRef = settingsRef.trim();
+	if (!trimmedRef) return null;
+	const slashIndex = trimmedRef.indexOf("/");
+	const provider = slashIndex === -1 ? "settings" : trimmedRef.slice(0, slashIndex).trim();
+	const modelId = slashIndex === -1 ? trimmedRef : trimmedRef.slice(slashIndex + 1).trim();
 	if (!provider || !modelId) return null;
 	return {
 		provider,
 		modelId,
 		label: modelId,
 		reasoning: false,
-		selected: currentRef === settingsRef,
+		selected: currentRef === trimmedRef,
 		selectable: false,
-		settingsRef,
-		unavailableReason: UNAVAILABLE_MODEL_MESSAGE,
+		settingsRef: trimmedRef,
+		unavailableReason,
 	};
 }
 
@@ -212,23 +225,31 @@ function runtimeOptions(runtimeModels: RpcModel[], currentRef: string | undefine
 		.filter((option): option is ModelOption => option !== null);
 }
 
-export function helperModelOptions(
+function optionsFromSettingsPatterns(
+	patterns: string[],
 	runtimeModels: RpcModel[],
-	currentModel?: RpcModel | null,
-	enabledModels?: string[],
+	currentRef: string | undefined,
 ): ModelOption[] {
-	const currentRef = modelRef(currentModel);
-	if (!enabledModels || enabledModels.length === 0) {
-		return runtimeOptions(runtimeModels, currentRef);
-	}
-
 	const scopedOptions: ModelOption[] = [];
 	const seen = new Set<string>();
-	for (const pattern of enabledModels) {
-		if (!pattern.trim()) continue;
-		const basePattern = stripThinkingSuffix(pattern, runtimeModels);
+
+	for (const pattern of patterns) {
+		const trimmedPattern = pattern.trim();
+		if (!trimmedPattern) continue;
+		const basePattern = stripThinkingSuffix(trimmedPattern, runtimeModels).trim();
+
 		if (GLOB_PATTERN.test(basePattern)) {
-			for (const model of runtimeModels.filter((candidate) => matchesGlobPattern(candidate, basePattern))) {
+			const matches = runtimeModels.filter((candidate) => matchesGlobPattern(candidate, basePattern));
+			if (matches.length === 0) {
+				const unavailable = unavailableOption(basePattern, currentRef, UNAVAILABLE_PATTERN_MESSAGE);
+				if (!unavailable) continue;
+				const key = `pattern:${unavailable.settingsRef ?? `${unavailable.provider}/${unavailable.modelId}`}`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				scopedOptions.push(unavailable);
+				continue;
+			}
+			for (const model of matches) {
 				const ref = modelRef(model);
 				if (!ref || seen.has(ref)) continue;
 				const option = optionFromRuntimeModel(model, currentRef, { settingsRef: ref });
@@ -239,7 +260,7 @@ export function helperModelOptions(
 			continue;
 		}
 
-		const parsed = parseRuntimeModelPattern(pattern, runtimeModels);
+		const parsed = parseRuntimeModelPattern(trimmedPattern, runtimeModels);
 		if (parsed.model) {
 			const ref = modelRef(parsed.model);
 			if (!ref || seen.has(ref)) continue;
@@ -250,13 +271,37 @@ export function helperModelOptions(
 			continue;
 		}
 
-		const settingsRef = normalizedSettingsRef(pattern, runtimeModels);
-		if (!settingsRef || seen.has(settingsRef)) continue;
-		const option = unavailableOption(settingsRef, currentRef);
-		if (!option) continue;
-		seen.add(settingsRef);
-		scopedOptions.push(option);
+		const settingsRef = normalizedSettingsRef(trimmedPattern, runtimeModels) ?? basePattern;
+		const unavailableReason = settingsRef.includes("/") ? UNAVAILABLE_EXACT_MODEL_MESSAGE : UNAVAILABLE_PATTERN_MESSAGE;
+		const unavailable = unavailableOption(settingsRef, currentRef, unavailableReason);
+		if (!unavailable) continue;
+		const key = unavailable.settingsRef ?? `${unavailable.provider}/${unavailable.modelId}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		scopedOptions.push(unavailable);
 	}
 
-	return scopedOptions.length > 0 ? scopedOptions : runtimeOptions(runtimeModels, currentRef);
+	return scopedOptions;
+}
+
+export function helperModelOptions(
+	runtimeModels: RpcModel[],
+	currentModel?: RpcModel | null,
+	settings: ModelSettingsConfig = {},
+): ModelOption[] {
+	const currentRef = modelRef(currentModel);
+	const enabledModels = settings.enabledModels?.filter((pattern) => pattern.trim().length > 0) ?? [];
+	if (enabledModels.length > 0) {
+		return optionsFromSettingsPatterns(enabledModels, runtimeModels, currentRef);
+	}
+
+	if (settings.defaultProvider && settings.defaultModel) {
+		return optionsFromSettingsPatterns(
+			[`${settings.defaultProvider}/${settings.defaultModel}`],
+			runtimeModels,
+			currentRef,
+		);
+	}
+
+	return runtimeOptions(runtimeModels, currentRef);
 }

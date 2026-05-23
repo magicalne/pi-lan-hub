@@ -1,5 +1,4 @@
 import { rm, utimes } from "node:fs/promises";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import type { SessionHelpers } from "@pi-lan-hub/protocol";
 import { ensureDir } from "@pi-lan-hub/shared";
@@ -64,46 +63,7 @@ function metrics(branch: string, contextWindow = 200000) {
 	};
 }
 
-// Fake dictation server so the demo can exercise the mic button in e2e.
-const dictationServer = createServer((req, res) => {
-	if (!req.url) {
-		res.statusCode = 404;
-		res.end();
-		return;
-	}
-	if (req.method === "GET" && req.url.startsWith("/health")) {
-		res.setHeader("content-type", "application/json");
-		res.end(JSON.stringify({ ok: true, service: "dictation" }));
-		return;
-	}
-	if (req.method === "POST" && req.url.startsWith("/transcribe")) {
-		const chunks: Buffer[] = [];
-		req.on("data", (chunk: Buffer) => chunks.push(chunk));
-		req.on("end", () => {
-			const bytes = Buffer.concat(chunks).length;
-			res.setHeader("content-type", "application/json");
-			res.end(
-				JSON.stringify({
-					ok: true,
-					result: {
-						raw_text: "hello from the demo dictation stub",
-						corrected_text: "Hello from the demo dictation stub.",
-						language: "English",
-						duration_ms: 1200,
-						bytes,
-					},
-				}),
-			);
-		});
-		return;
-	}
-	res.statusCode = 404;
-	res.end();
-});
-await new Promise<void>((resolve) => dictationServer.listen(0, "127.0.0.1", resolve));
-const dictationAddr = dictationServer.address();
-const dictationPort = typeof dictationAddr === "object" && dictationAddr ? dictationAddr.port : 0;
-const dictationUrl = `http://127.0.0.1:${dictationPort}`;
+let restartRequests = 0;
 
 const server = await createNodeServer({
 	config: {
@@ -118,17 +78,12 @@ const server = await createNodeServer({
 		rpcLoadExtensions: false,
 		pollIntervalMs: 10_000,
 		terminalHistoryLines: 50,
-		stt: {
-			enabled: true,
-			provider: "dictation",
-			dictation: {
-				baseUrl: dictationUrl,
-				token: null,
-				requestTimeoutMs: 10_000,
-				healthTtlMs: 1_000,
-				maxBytes: 5_242_880,
-				maxDurationSec: 60,
-			},
+	},
+	lifecycle: {
+		canRestart: true,
+		async requestRestart() {
+			restartRequests += 1;
+			console.log(`demo restart request ${restartRequests}`);
 		},
 	},
 	serviceDependencies: {
@@ -155,6 +110,10 @@ const server = await createNodeServer({
 			return {
 				getOverlay: () => overlay,
 				async getHelpers(): Promise<SessionHelpers> {
+					const thinkingLevels: SessionHelpers["thinkingLevels"] =
+						overlay.model === "github-copilot/gpt-5.4"
+							? ["off", "minimal", "low", "medium", "high", "xhigh"]
+							: ["off", "minimal", "low", "medium", "high"];
 					return {
 						models: [
 							{
@@ -174,6 +133,7 @@ const server = await createNodeServer({
 								selected: overlay.model === "github-copilot/gpt-5.4",
 							},
 						],
+						thinkingLevels,
 						nativeCommands: [
 							{
 								name: "new",
@@ -270,6 +230,15 @@ const server = await createNodeServer({
 					options.onState(overlay);
 					return { success: true };
 				},
+				async setThinkingLevel(level) {
+					overlay = {
+						...overlay,
+						thinkingLevel: level,
+						lastEventAt: Date.now(),
+					};
+					options.onState(overlay);
+					return { success: true };
+				},
 				async dispose() {},
 			};
 		},
@@ -341,7 +310,6 @@ console.log("demo node ready on http://127.0.0.1:18447");
 
 const shutdown = async () => {
 	await server.stop();
-	dictationServer.close();
 	process.exit(0);
 };
 

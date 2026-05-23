@@ -82,10 +82,11 @@ Do **not** write to `pi` session JSONL files directly.
    - `steer`
    - `followUp`
 5. Stop the current agent loop from the web UI.
-6. Switch models from the web UI for attached sessions.
+6. Switch models and thinking levels from the web UI for attached sessions.
 7. Expose native pi slash commands, prompt-template slash commands, extension commands, and skills as composer helpers.
 8. Support optional voice prompting through the local `dictation` service, inserting the transcript into the composer without auto-send.
 9. Keep the UI comfortably usable on mobile.
+10. Let trusted-LAN users request a node restart from the web UI when the node is running from the CLI or launcher entrypoint.
 
 ### Non-goals for v1
 
@@ -104,7 +105,8 @@ Validated against the installed `pi` docs:
 - RPC `prompt`, `steer`, and `follow_up` commands
 - RPC `abort` for stop
 - RPC `set_model` for model switching
-- RPC `get_available_models` plus `get_state` for the model helper list
+- RPC `set_thinking_level` for reasoning-depth switching
+- RPC `get_available_models` plus `get_state` for the model/thinking helper list
 - RPC `get_session_stats` for dense status-bar data
 - RPC `get_commands` for extension commands, prompt templates, and skills
 - Native RPC command mapping for browser-entered pi slash commands:
@@ -139,6 +141,8 @@ The node server owns both the API and the web UI.
   - prompt
   - abort
   - set model
+  - set thinking level
+  - restart the current node process when started from the CLI or launcher entrypoint
 
 ## 7. Browser API
 
@@ -148,12 +152,14 @@ The node server owns both the API and the web UI.
 - `GET /api/bootstrap` - browser bootstrap projected to one non-archived session tab per project cwd
 - `GET /api/sessions` - project-tab list only, one non-archived session per project cwd
 - `GET /api/sessions/:id`
-- `GET /api/sessions/:id/helpers` - includes models, native pi commands, prompt-template / extension slash commands, and skills for attached sessions
+- `GET /api/sessions/:id/helpers` - includes models, supported thinking levels, native pi commands, prompt-template / extension slash commands, and skills for attached sessions
 - `POST /api/sessions/:id/attach`
 - `POST /api/sessions/:id/detach`
 - `POST /api/sessions/:id/prompt` - sends normal / steer / follow-up prompts, or dispatches supported native pi slash commands when the text starts with one
 - `POST /api/sessions/:id/abort`
 - `POST /api/sessions/:id/model`
+- `POST /api/sessions/:id/thinking`
+- `POST /api/node/restart` - restart the current node process after explicit confirmation when the runtime supports it
 - `GET /api/stt/config`
 - `POST /api/stt/transcribe`
 
@@ -183,7 +189,8 @@ A session record should include at least:
 
 For attached sessions expose:
 
-- available models
+- settings-driven model choices reconciled against the current RPC runtime
+- supported thinking levels for the current attached model, following pi's own reasoning-level availability rules
 - native pi commands supported by RPC mode (`/new`, `/compact`, `/name`, `/session`, `/fork`, `/clone`, `/export`, `/abort`)
 - prompt-template slash commands and extension commands discovered by `get_commands`
 - skills
@@ -235,6 +242,7 @@ Rules:
 Rules:
 
 - mobile defaults to a collapsed bottom prompt trigger so chat review stays primary
+- a compact node-actions entrypoint should expose restart when the runtime supports it; restart must require explicit confirmation and rely on browser reconnect after the brief restart gap
 - attached sessions open a bottom command sheet with a multiline input
 - desktop/tablet may keep the same command sheet interaction or present it as a larger composer surface
 - `Send` button must stay reachable in short mobile viewports
@@ -242,10 +250,12 @@ Rules:
 - helper UI for:
   - stop current loop
   - switch model
+  - switch thinking level
   - native pi slash commands
   - prompt-template / extension slash commands
   - skills
   - voice prompt upload / recording when STT is configured
+- helper pickers for model, thinking, slash commands, and skills should use dedicated large-selection surfaces rather than cramped inline lists
 - read-only state must be obvious before send
 - on plain LAN HTTP from phones, in-page browser mic capture may be unavailable; the UI must explain the browser-managed audio-upload fallback inline instead of pretending recording stays inside the page
 - read-only sessions require an explicit attach confirmation that explains RPC control / takeover risk
@@ -318,6 +328,7 @@ Verification is mandatory.
 - slash command helper insertion
 - skill helper insertion
 - model switching
+- thinking-level switching
 - prompt send
 - stop button
 - status bar visibility and density

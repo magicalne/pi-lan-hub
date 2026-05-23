@@ -28,6 +28,7 @@ export function StatusBar({ session, onExpand }: { session: SessionRecord; onExp
 	const ctxGroup = `ctx ${contextSummary}`;
 	const stateGroup = `${compactControlState(session)} ${queueSummary}`;
 	const modelGroup = session.model ?? "model n/a";
+	const thinkingGroup = session.thinkingLevel ? `think ${session.thinkingLevel}` : null;
 	const tone = compactControlState(session);
 	return (
 		<button type="button" className="status-bar" data-testid="status-bar" onClick={onExpand} title={fullStatusText}>
@@ -45,6 +46,14 @@ export function StatusBar({ session, onExpand }: { session: SessionRecord; onExp
 					|
 				</span>
 				<span className="status-seg status-seg-model">{modelGroup}</span>
+				{thinkingGroup ? (
+					<>
+						<span className="status-sep" aria-hidden="true">
+							|
+						</span>
+						<span className="status-seg status-seg-thinking">{thinkingGroup}</span>
+					</>
+				) : null}
 				<span className="status-tail muted-small">
 					{" "}
 					· {formatUsd(metrics.estimatedCostUsd)} · {relativeTime(session.lastEventAt || session.modifiedAt)}

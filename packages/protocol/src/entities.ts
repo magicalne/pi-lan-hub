@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { SttConfigSchema } from "./stt.ts";
 
 export const PROTOCOL_VERSION = 1 as const;
 
 export const PromptModeSchema = z.enum(["normal", "steer", "followUp"]);
 export type PromptMode = z.infer<typeof PromptModeSchema>;
 
+export const ThinkingLevelSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
+export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 export const NativePiCommandNameSchema = z.enum([
 	"new",
 	"compact",
@@ -180,6 +181,7 @@ export type NativePiCommandHelper = z.infer<typeof NativePiCommandHelperSchema>;
 
 export const SessionHelpersSchema = z.object({
 	models: z.array(ModelOptionSchema).default([]),
+	thinkingLevels: z.array(ThinkingLevelSchema).default([]),
 	nativeCommands: z.array(NativePiCommandHelperSchema).default([]),
 	slashCommands: z.array(HelperInsertSchema).default([]),
 	skills: z.array(HelperInsertSchema).default([]),
@@ -199,10 +201,10 @@ export const BootstrapStateSchema = z.object({
 	sessions: z.array(SessionSchema),
 	timelines: z.record(z.string(), z.array(TimelineItemSchema)),
 	commands: z.record(z.string(), CommandRecordSchema),
-	stt: SttConfigSchema.optional(),
 	meta: z.object({
 		serverStartedAt: z.number().int().nonnegative(),
 		generatedAt: z.number().int().nonnegative(),
+		canRestart: z.boolean().optional(),
 	}),
 });
 export type BootstrapState = z.infer<typeof BootstrapStateSchema>;

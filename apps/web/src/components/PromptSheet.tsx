@@ -1,12 +1,13 @@
-import type { PromptMode, SessionHelpers, SessionRecord, SttConfig } from "@pi-lan-hub/protocol";
-import { sessionPrimaryStatus } from "@pi-lan-hub/shared/browser";
-import { useCallback, useRef, useState } from "react";
-import { MicButton } from "../MicButton.tsx";
+import type { PromptMode, SessionHelpers, SessionRecord, ThinkingLevel } from "@pi-lan-hub/protocol";
+import { formatThinkingLevelLabel, sessionPrimaryStatus } from "@pi-lan-hub/shared/browser";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { UiActionResult } from "../api.ts";
-import { compactNumber, defaultMode, modeDescription, statusClass } from "../format.ts";
-import type { VoiceRecorderResult } from "../useVoiceRecorder.ts";
+import { defaultMode, modeDescription, statusClass } from "../format.ts";
+import { HelperSelectionDialog } from "./HelperSelectionDialog.tsx";
+import { ModelSelectorDialog } from "./ModelSelectorDialog.tsx";
+import { ThinkingSelectorDialog } from "./ThinkingSelectorDialog.tsx";
 
-type HelperPanel = "commands" | "skills" | "model" | null;
+type HelperDialog = "commands" | "skills" | null;
 
 interface PromptSheetProps {
 	session: SessionRecord;
@@ -16,11 +17,12 @@ interface PromptSheetProps {
 	onStop: () => Promise<UiActionResult>;
 	onDetach: () => Promise<UiActionResult>;
 	onModelChange: (provider: string, modelId: string) => Promise<UiActionResult>;
+	onThinkingLevelChange: (level: ThinkingLevel) => Promise<UiActionResult>;
 	isStopping: boolean;
 	isDetaching: boolean;
 	isSwitchingModel: boolean;
+	isSwitchingThinking: boolean;
 	isSending: boolean;
-	sttConfig?: SttConfig;
 }
 
 export function PromptSheet({
@@ -31,44 +33,20 @@ export function PromptSheet({
 	onStop,
 	onDetach,
 	onModelChange,
+	onThinkingLevelChange,
 	isStopping,
 	isDetaching,
 	isSwitchingModel,
+	isSwitchingThinking,
 	isSending,
-	sttConfig,
 }: PromptSheetProps) {
 	const [draft, setDraft] = useState("");
 	const [mode, setMode] = useState<PromptMode>(defaultMode(session));
-	const [helperPanel, setHelperPanel] = useState<HelperPanel>(null);
+	const [helperDialog, setHelperDialog] = useState<HelperDialog>(null);
+	const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
+	const [thinkingSelectorOpen, setThinkingSelectorOpen] = useState(false);
 	const [localError, setLocalError] = useState<string>();
-	const [sttNotice, setSttNotice] = useState<string | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-	const handleTranscript = useCallback((result: VoiceRecorderResult) => {
-		const el = textareaRef.current;
-		const insertText = result.text;
-		setDraft((current) => {
-			if (!el) {
-				return current ? `${current.trimEnd()} ${insertText}` : insertText;
-			}
-			const start = el.selectionStart ?? current.length;
-			const end = el.selectionEnd ?? current.length;
-			const before = current.slice(0, start);
-			const after = current.slice(end);
-			const sep = before && !/\s$/.test(before) ? " " : "";
-			const next = `${before}${sep}${insertText}${after}`;
-			requestAnimationFrame(() => {
-				if (!el) return;
-				const caret = (before + sep + insertText).length;
-				el.focus();
-				el.setSelectionRange(caret, caret);
-			});
-			return next;
-		});
-		setSttNotice(`🎤 transcribed in ${(result.durationMs / 1000).toFixed(1)}s`);
-		window.setTimeout(() => setSttNotice(null), 2200);
-	}, []);
-
 	const selectedHelperModel = helpers.models.find((helperModel) => helperModel.selected);
 	const selectedModelValue = session.model
 		? session.model
@@ -78,11 +56,61 @@ export function PromptSheet({
 	const selectedModelLabel = helpers.models.find(
 		(helperModel) => `${helperModel.provider}/${helperModel.modelId}` === selectedModelValue,
 	)?.label;
+	const selectedThinkingLabel = formatThinkingLevelLabel(session.thinkingLevel ?? helpers.thinkingLevels[0]);
 	const primaryStatus = sessionPrimaryStatus(session);
+
+	const commandSections = useMemo(
+		() => [
+			{
+				title: "Pi native commands",
+				emptyMessage: "No native pi commands are available right now.",
+				items: helpers.nativeCommands.map((helper) => ({
+					key: `native:${helper.name}`,
+					title: `/${helper.name}`,
+					insertText: helper.insertText,
+					description: `${helper.argumentHint ? `${helper.argumentHint} — ` : ""}${helper.description}`,
+					kindLabel: "native",
+					accent: "native" as const,
+					dataTestId: `native-command-${helper.name}`,
+				})),
+			},
+			{
+				title: "Prompt templates & extensions",
+				emptyMessage: "No prompt or extension commands discovered.",
+				items: helpers.slashCommands.map((helper) => ({
+					key: `slash:${helper.name}`,
+					title: `/${helper.name}`,
+					insertText: helper.insertText,
+					description: helper.description ?? "Insert command",
+					kindLabel: "slash",
+					dataTestId: `slash-command-${helper.name}`,
+				})),
+			},
+		],
+		[helpers.nativeCommands, helpers.slashCommands],
+	);
+
+	const skillSections = useMemo(
+		() => [
+			{
+				title: "Skills",
+				emptyMessage: "No skills discovered.",
+				items: helpers.skills.map((helper) => ({
+					key: `skill:${helper.name}`,
+					title: helper.name,
+					insertText: helper.insertText,
+					description: helper.description ?? "Insert skill",
+					kindLabel: "skill",
+					dataTestId: `skill-helper-${helper.name}`,
+				})),
+			},
+		],
+		[helpers.skills],
+	);
 
 	function appendHelper(insertText: string) {
 		setDraft((current) => (current.trim() ? `${current.trimEnd()} ${insertText}` : insertText));
-		setHelperPanel(null);
+		setHelperDialog(null);
 	}
 
 	async function handleSend() {
@@ -94,7 +122,7 @@ export function PromptSheet({
 			return;
 		}
 		setDraft("");
-		setHelperPanel(null);
+		setHelperDialog(null);
 	}
 
 	async function handleStop() {
@@ -113,17 +141,24 @@ export function PromptSheet({
 		}
 	}
 
-	async function handleModelChange(value: string) {
+	async function handleModelSelect(provider: string, modelId: string) {
 		setLocalError(undefined);
-		const [provider, ...modelParts] = value.split("/");
-		const modelId = modelParts.join("/");
-		if (!provider || !modelId) return;
 		const result = await onModelChange(provider, modelId);
 		if (!result.ok) {
 			setLocalError(result.error);
 			return;
 		}
-		setHelperPanel(null);
+		setModelSelectorOpen(false);
+	}
+
+	async function handleThinkingLevelSelect(level: ThinkingLevel) {
+		setLocalError(undefined);
+		const result = await onThinkingLevelChange(level);
+		if (!result.ok) {
+			setLocalError(result.error);
+			return;
+		}
+		setThinkingSelectorOpen(false);
 	}
 
 	return (
@@ -189,44 +224,39 @@ export function PromptSheet({
 					data-testid="composer-input"
 				/>
 
-				{sttNotice ? (
-					<div className="stt-notice" data-testid="stt-notice">
-						{sttNotice}
-					</div>
-				) : null}
-
-				<div className="composer-voice-row">
-					<MicButton
-						sttConfig={sttConfig}
-						onTranscript={handleTranscript}
-						onError={(message) => setLocalError(message)}
-					/>
-				</div>
-
 				<div className="sheet-tools">
 					<button
 						type="button"
-						className="helper-chip"
-						onClick={() => setHelperPanel(helperPanel === "commands" ? null : "commands")}
+						className="helper-chip helper-chip-model"
+						onClick={() => setHelperDialog("commands")}
 						data-testid="commands-trigger"
 					>
 						/ Commands
 					</button>
 					<button
 						type="button"
-						className="helper-chip"
-						onClick={() => setHelperPanel(helperPanel === "skills" ? null : "skills")}
+						className="helper-chip helper-chip-model"
+						onClick={() => setHelperDialog("skills")}
 						data-testid="skills-trigger"
 					>
 						Skills
 					</button>
 					<button
 						type="button"
-						className="helper-chip"
-						onClick={() => setHelperPanel(helperPanel === "model" ? null : "model")}
+						className="helper-chip helper-chip-model"
+						onClick={() => setModelSelectorOpen(true)}
 						data-testid="model-trigger"
 					>
 						{selectedModelLabel ?? session.model ?? "Model"}
+					</button>
+					<button
+						type="button"
+						className="helper-chip helper-chip-model"
+						onClick={() => setThinkingSelectorOpen(true)}
+						data-testid="thinking-trigger"
+						disabled={helpers.thinkingLevels.length === 0}
+					>
+						{selectedThinkingLabel}
 					</button>
 					{session.isStreaming ? (
 						<button
@@ -240,97 +270,6 @@ export function PromptSheet({
 						</button>
 					) : null}
 				</div>
-
-				{helperPanel === "commands" ? (
-					<div className="helper-panel" data-testid="slash-helper-list">
-						{helpers.nativeCommands.length > 0 ? (
-							<div className="helper-section">
-								<div className="helper-panel-title">Pi native commands</div>
-								{helpers.nativeCommands.map((helper) => (
-									<button
-										type="button"
-										key={`native:${helper.name}`}
-										className="helper-option native-command-option"
-										onClick={() => appendHelper(helper.insertText)}
-										data-testid={`native-command-${helper.name}`}
-									>
-										<span>/{helper.name}</span>
-										<small>
-											{helper.argumentHint ? `${helper.argumentHint} — ` : ""}
-											{helper.description}
-										</small>
-									</button>
-								))}
-							</div>
-						) : null}
-						<div className="helper-section">
-							<div className="helper-panel-title">Prompt templates & extensions</div>
-							{helpers.slashCommands.length === 0 ? (
-								<span className="helper-empty">No prompt or extension commands discovered.</span>
-							) : null}
-							{helpers.slashCommands.map((helper) => (
-								<button
-									type="button"
-									key={helper.name}
-									className="helper-option"
-									onClick={() => appendHelper(helper.insertText)}
-								>
-									<span>/{helper.name}</span>
-									<small>{helper.description ?? "Insert command"}</small>
-								</button>
-							))}
-						</div>
-					</div>
-				) : null}
-
-				{helperPanel === "skills" ? (
-					<div className="helper-panel" data-testid="skill-helper-list">
-						<div className="helper-panel-title">Skills</div>
-						{helpers.skills.length === 0 ? <span className="helper-empty">No skills discovered.</span> : null}
-						{helpers.skills.map((helper) => (
-							<button
-								type="button"
-								key={helper.name}
-								className="helper-option"
-								onClick={() => appendHelper(helper.insertText)}
-							>
-								<span>{helper.name}</span>
-								<small>{helper.description ?? "Insert skill"}</small>
-							</button>
-						))}
-					</div>
-				) : null}
-
-				{helperPanel === "model" ? (
-					<div className="helper-panel" data-testid="model-helper-list">
-						<div className="helper-panel-title">Model</div>
-						{helpers.models.length === 0 ? <span className="helper-empty">No models discovered.</span> : null}
-						{helpers.models.map((helperModel) => {
-							const value = `${helperModel.provider}/${helperModel.modelId}`;
-							const isUnavailable = helperModel.selectable === false;
-							return (
-								<button
-									type="button"
-									key={`${value}:${helperModel.settingsRef ?? ""}`}
-									className={isUnavailable ? "helper-option unavailable" : "helper-option"}
-									onClick={() => {
-										if (!isUnavailable) void handleModelChange(value);
-									}}
-									disabled={isUnavailable || isSwitchingModel || session.isStreaming}
-									title={helperModel.unavailableReason}
-								>
-									<span>{helperModel.label}</span>
-									<small>
-										{helperModel.unavailableReason ??
-											(value === selectedModelValue
-												? "Selected"
-												: `${compactNumber(helperModel.contextWindow)} context`)}
-									</small>
-								</button>
-							);
-						})}
-					</div>
-				) : null}
 
 				<div className="sheet-actions">
 					<button
@@ -349,6 +288,63 @@ export function PromptSheet({
 					</div>
 				) : null}
 			</section>
+			{helperDialog === "commands" ? (
+				<HelperSelectionDialog
+					dataTestId="commands-selector-dialog"
+					ariaLabel="Choose command helper"
+					closeLabel="Close commands selector"
+					kicker="Command helpers"
+					title="Slash commands"
+					description="Browse native pi commands, prompt templates, and extension commands with the same full-screen picker style as model selection."
+					leadTitle="Command insertion"
+					leadDescription="Selecting a helper inserts its slash command into the composer draft instead of sending it immediately."
+					searchPlaceholder="Search native commands, slash commands, or extensions..."
+					sections={commandSections}
+					onClose={() => setHelperDialog(null)}
+					onSelect={appendHelper}
+				/>
+			) : null}
+			{helperDialog === "skills" ? (
+				<HelperSelectionDialog
+					dataTestId="skills-selector-dialog"
+					ariaLabel="Choose skill helper"
+					closeLabel="Close skills selector"
+					kicker="Skill helpers"
+					title="Skills"
+					description="Browse installed skills in the same mobile-friendly full-screen picker used for models and thinking levels."
+					leadTitle="Skill insertion"
+					leadDescription="Selecting a skill inserts its /skill command into the draft so you can adjust or send it when ready."
+					searchPlaceholder="Search skills by name or description..."
+					sections={skillSections}
+					onClose={() => setHelperDialog(null)}
+					onSelect={appendHelper}
+				/>
+			) : null}
+			{modelSelectorOpen ? (
+				<ModelSelectorDialog
+					models={helpers.models}
+					currentModelLabel={session.model}
+					isSwitchingModel={isSwitchingModel || session.isStreaming}
+					onClose={() => setModelSelectorOpen(false)}
+					onSelect={(provider, modelId) => {
+						void handleModelSelect(provider, modelId);
+					}}
+					errorMessage={localError}
+				/>
+			) : null}
+			{thinkingSelectorOpen ? (
+				<ThinkingSelectorDialog
+					thinkingLevels={helpers.thinkingLevels}
+					currentLevel={session.thinkingLevel}
+					currentModelLabel={selectedModelLabel ?? session.model}
+					isSwitchingThinking={isSwitchingThinking}
+					onClose={() => setThinkingSelectorOpen(false)}
+					onSelect={(level) => {
+						void handleThinkingLevelSelect(level);
+					}}
+					errorMessage={localError}
+				/>
+			) : null}
 		</div>
 	);
 }

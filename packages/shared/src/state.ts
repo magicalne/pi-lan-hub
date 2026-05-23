@@ -24,11 +24,7 @@ export function createEmptyState(now = Date.now()): AppState {
 	};
 }
 
-export function projectBrowserState(
-	state: AppState,
-	extras: Partial<Pick<AppState, "stt">> = {},
-	now = Date.now(),
-): AppState {
+export function projectBrowserState(state: AppState, now = Date.now()): AppState {
 	const sessions = selectSessionTabs(state.sessions, now);
 	const visibleIds = new Set(sessions.map((session) => session.sessionInstanceId));
 	return {
@@ -40,7 +36,6 @@ export function projectBrowserState(
 		commands: Object.fromEntries(
 			Object.entries(state.commands).filter(([, command]) => visibleIds.has(command.sessionInstanceId)),
 		),
-		...(state.stt !== undefined || extras.stt !== undefined ? { stt: extras.stt ?? state.stt } : {}),
 	};
 }
 
@@ -321,9 +316,7 @@ export function upsertCommand(state: AppState, command: CommandRecord): AppState
 export function applyBrowserMessage(state: AppState, message: BrowserWsMessage): AppState {
 	switch (message.type) {
 		case "bootstrap":
-			return message.payload.stt === undefined && state.stt !== undefined
-				? { ...message.payload, stt: state.stt }
-				: message.payload;
+			return message.payload;
 		case "device.upsert":
 			return upsertDevice(state, message.payload);
 		case "session.upsert":

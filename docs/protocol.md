@@ -17,7 +17,7 @@ WebSocket messages use versioned envelopes:
 
 ## Primary browser messages
 
-- `bootstrap` — includes device list, visible sessions, cached timelines, commands, and optional `stt` capability snapshot; HTTP and websocket bootstrap use the same projected tab view
+- `bootstrap` — includes device list, visible sessions, cached timelines, and commands; HTTP and websocket bootstrap use the same projected tab view and may include `meta.canRestart` when remote restart is supported
 - `device.upsert`
 - `session.upsert`
 - `session.remove`
@@ -37,44 +37,27 @@ WebSocket messages use versioned envelopes:
 - `POST /api/sessions/:id/prompt`
 - `POST /api/sessions/:id/abort`
 - `POST /api/sessions/:id/model`
-- `GET /api/stt/config` — browser-facing STT availability and limits
-- `POST /api/stt/transcribe` — raw audio upload proxied to local `dictation`
+- `POST /api/sessions/:id/thinking`
+- `POST /api/node/restart` — explicit confirmed restart request for the current node process when the runtime supports it
 
-`GET /api/bootstrap` and `GET /api/sessions` are tab-oriented browser APIs.
-The websocket `bootstrap` envelope uses the same projected state shape.
-If multiple saved sessions exist for the same project, they expose only the most recently created non-archived session for that project.
+## Node runtime capability
 
-## STT surfaces
+`bootstrap.meta.canRestart` is optional.
 
-### `GET /api/stt/config`
+- `true` means the current process knows how to relaunch itself on the same port after an explicit restart request
+- omitted means remote restart is unavailable for this node process
 
-Returns a browser-safe snapshot:
-
-- `enabled`
-- `provider`
-- `reachable`
-- `lastCheckedAt`
-- `maxDurationSec`
-- `maxBytes`
-- `acceptedMimes`
-
-The same shape may also appear as optional `stt` on the bootstrap payload.
-
-### `POST /api/stt/transcribe`
-
-Accepts raw audio bytes with `Content-Type: audio/*` or `application/octet-stream` and returns either:
+`POST /api/node/restart` requires explicit confirmation in the request body:
 
 ```json
-{ "ok": true, "text": "...", "rawText": "...", "language": "English", "durationMs": 1234, "provider": "dictation" }
+{ "confirmRestart": true }
 ```
 
-or:
+Successful responses return `202 Accepted`:
 
 ```json
-{ "ok": false, "error": "..." }
+{ "ok": true, "restarting": true }
 ```
-
-The node deliberately strips sensitive upstream `dictation` fields before returning the response to the browser.
 
 ## Session helpers
 
@@ -82,7 +65,8 @@ The node deliberately strips sensitive upstream `dictation` fields before return
 
 For attached sessions the response includes:
 
-- model options from the attached pi RPC runtime (`get_available_models`), with the current model marked from `get_state`
+- model options sourced from `settings.json` model preferences and reconciled against the attached pi RPC runtime (`get_available_models` + `get_state`)
+- `thinkingLevels`, the current model's supported reasoning levels using pi's own availability rules
 - native pi commands supported by the browser RPC bridge
 - prompt-template and extension slash commands discovered by pi RPC `get_commands`
 - skill commands discovered by pi RPC `get_commands`
@@ -101,9 +85,30 @@ Model options include:
 - optional `settingsRef`
 - optional `unavailableReason`
 
-When `enabledModels` is configured in `settings.json`, helper options are narrowed to that scoped list order. Exact settings references that do not exist in the current pi RPC runtime may still appear as disabled entries with `settingsRef` and `unavailableReason` so the browser can explain why they cannot be selected.
+When `enabledModels` is configured in `settings.json`, helper options are driven by that scoped list order and do not fall back to a generic runtime-supported model list. If there is no scoped list, the configured default provider/model may seed the helper list before any runtime fallback.
+
+Settings references that do not exist in the current pi RPC runtime may still appear as disabled entries with `settingsRef` and `unavailableReason` so the browser can explain why they cannot be selected.
 
 A model not available in the current pi RPC runtime must not be made selectable; the browser must not issue a model-switch command for a disabled option.
+
+## Thinking-level switching
+
+`POST /api/sessions/:id/thinking` accepts:
+
+```json
+{ "level": "high" }
+```
+
+Allowed levels follow pi RPC mode:
+
+- `off`
+- `minimal`
+- `low`
+- `medium`
+- `high`
+- `xhigh`
+
+The helpers response only exposes the levels supported by the current attached model. `xhigh` appears only when the current model explicitly supports it.
 
 ## Native pi commands
 

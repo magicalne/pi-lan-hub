@@ -15,6 +15,7 @@ import {
 	SessionMetricsSchema,
 	SessionSchema,
 	SessionStatusSchema,
+	ThinkingLevelSchema,
 	TimelineItemSchema,
 } from "./entities.ts";
 
@@ -167,6 +168,11 @@ export const SetSessionModelRequestSchema = z.object({
 	modelId: z.string().min(1),
 });
 export type SetSessionModelRequest = z.infer<typeof SetSessionModelRequestSchema>;
+
+export const SetSessionThinkingLevelRequestSchema = z.object({
+	level: ThinkingLevelSchema,
+});
+export type SetSessionThinkingLevelRequest = z.infer<typeof SetSessionThinkingLevelRequestSchema>;
 
 export const SessionHelpersResponseSchema = SessionHelpersSchema;
 export type SessionHelpersResponse = z.infer<typeof SessionHelpersResponseSchema>;

@@ -47,6 +47,19 @@ Keep these rules unless the plan is intentionally revised:
 - Any takeover risk must be surfaced plainly in the UI.
 - Keep the node server small and direct; do not reintroduce hub-style aggregation layers.
 
+## UI change workflow
+
+Before making any UI/UX change, update the PRD/spec docs first so implementation follows an explicit written decision.
+
+At minimum for UI work, update the relevant product docs before or alongside the code change:
+
+- `PLAN.md`
+- `docs/ui.md`
+- any other affected spec/protocol/deployment docs
+
+Do not treat the UI as the place where product decisions are invented first.
+Document the intended behavior in the PRD/spec, then implement the UI to match.
+
 ## UI rules
 
 The UI should remain:

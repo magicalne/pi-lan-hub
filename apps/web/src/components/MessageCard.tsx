@@ -36,7 +36,10 @@ export function MessageCard({ item }: { item: TimelineItem }) {
 	const isAssistant = item.kind === "assistant_message";
 	const isStreaming = isAssistant && item.partial;
 	const thinking = (item as { thinking?: string }).thinking;
-	if (isAssistant && !isStreaming && !item.text && !thinking) {
+	if (isAssistant && isStreaming) {
+		return null;
+	}
+	if (isAssistant && !item.text && !thinking) {
 		return null;
 	}
 	return (
@@ -65,7 +68,7 @@ export function MessageCard({ item }: { item: TimelineItem }) {
 			</div>
 			{thinking ? (
 				<details className="thinking-block" data-testid="assistant-thinking">
-					<summary>Reasoning</summary>
+					<summary>Thinking</summary>
 					<MessageMarkdown content={thinking} />
 				</details>
 			) : null}

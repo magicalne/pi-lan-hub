@@ -1,7 +1,12 @@
 import { nodeStartupLines, startNodeServerFromArgv } from "./node-runtime.ts";
 
 async function main() {
-	const { server, config, configPath } = await startNodeServerFromArgv(Bun.argv.slice(2));
+	const restartCommand = {
+		command: process.execPath,
+		args: Bun.argv.slice(1),
+	};
+
+	const { server, config, configPath } = await startNodeServerFromArgv(Bun.argv.slice(2), { restartCommand });
 	for (const line of nodeStartupLines(config, configPath)) {
 		console.log(line);
 	}

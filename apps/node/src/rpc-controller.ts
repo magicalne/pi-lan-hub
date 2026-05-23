@@ -7,7 +7,9 @@ import type {
 	PromptMode,
 	SessionHelpers,
 	SessionMetrics,
+	ThinkingLevel,
 } from "@pi-lan-hub/protocol";
+import { getSupportedThinkingLevels } from "@pi-lan-hub/shared";
 import { helperModelOptions as buildHelperModelOptions } from "./model-helper-options.ts";
 import { NATIVE_PI_COMMANDS, nativePiCommandForName } from "./native-commands.ts";
 import type { SessionControllerOverlay } from "./session-catalog.ts";
@@ -38,6 +40,7 @@ export interface AttachedSessionController {
 	runNativeCommand(command: NativePiCommandName, args: string): Promise<CommandResult>;
 	abort(): Promise<CommandResult>;
 	setModel(provider: string, modelId: string): Promise<CommandResult>;
+	setThinkingLevel(level: ThinkingLevel): Promise<CommandResult>;
 	dispose(): Promise<void>;
 }
 
@@ -68,6 +71,7 @@ type RpcModel = {
 	name?: string;
 	contextWindow?: number;
 	reasoning?: boolean;
+	thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
 };
 
 type RpcStats = {
@@ -115,6 +119,13 @@ function modelReference(model?: { provider?: string; id?: string } | null) {
 
 function modelName(model?: { provider?: string; id?: string } | null) {
 	return modelReference(model);
+}
+
+function resolveThinkingModel(models: RpcModel[], currentModel?: RpcModel | null): RpcModel | undefined {
+	if (!currentModel?.provider || !currentModel.id) return currentModel ?? undefined;
+	return (
+		models.find((model) => model.provider === currentModel.provider && model.id === currentModel.id) ?? currentModel
+	);
 }
 
 function messageKey(message: { role?: string; timestamp?: number; responseId?: string; toolCallId?: string }) {
@@ -611,6 +622,7 @@ class RpcSessionController implements AttachedSessionController {
 		]);
 		this.currentState = { ...this.currentState, ...state };
 		const commands = commandList.commands ?? [];
+		const currentThinkingModel = resolveThinkingModel(modelList.models ?? [], state.model);
 		const slashCommands = commands
 			.filter((command) => command.name && command.source !== "skill")
 			.map((command) => ({
@@ -630,7 +642,12 @@ class RpcSessionController implements AttachedSessionController {
 			})
 			.filter((skill) => skill.name);
 		return {
-			models: buildHelperModelOptions(modelList.models ?? [], state.model, this.settingsManager.getEnabledModels()),
+			models: buildHelperModelOptions(modelList.models ?? [], state.model, {
+				enabledModels: this.settingsManager.getEnabledModels(),
+				defaultProvider: this.settingsManager.getDefaultProvider(),
+				defaultModel: this.settingsManager.getDefaultModel(),
+			}),
+			thinkingLevels: getSupportedThinkingLevels(currentThinkingModel),
 			nativeCommands: NATIVE_PI_COMMANDS,
 			slashCommands,
 			skills,
@@ -786,6 +803,17 @@ class RpcSessionController implements AttachedSessionController {
 			await this.refreshOverlay().catch(() => undefined);
 			this.emitState();
 			return { success: true, payload: data };
+		} catch (error) {
+			return { success: false, error: error instanceof Error ? error.message : String(error) };
+		}
+	}
+
+	async setThinkingLevel(level: ThinkingLevel): Promise<CommandResult> {
+		try {
+			await this.request({ type: "set_thinking_level", level });
+			await this.refreshOverlay().catch(() => undefined);
+			this.emitState();
+			return { success: true, payload: { level: this.currentState.thinkingLevel } };
 		} catch (error) {
 			return { success: false, error: error instanceof Error ? error.message : String(error) };
 		}
