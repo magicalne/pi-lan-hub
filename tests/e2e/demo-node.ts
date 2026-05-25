@@ -6,34 +6,49 @@ import { createNodeServer } from "../../apps/node/src/server.ts";
 import { seedPiSession, waitFor } from "../helpers.ts";
 
 const dataDir = join(process.cwd(), ".tmp", "e2e-node-data");
-const agentDir = join(process.cwd(), ".tmp", "e2e-node-agent");
+const harnessRoot = join(process.cwd(), ".tmp", "e2e-node-harnesses");
+const ompAgentDir = join(harnessRoot, ".omp", "agent");
+const piAgentDir = join(harnessRoot, ".pi", "agent");
+const mobileProjectDir = "/tmp/e2e/mobile-app";
+const apiProjectDir = "/tmp/e2e/api-server";
+const longProjectDir = "/tmp/e2e/super-long-project-name-for-mobile-testing";
 await rm(dataDir, { recursive: true, force: true });
-await rm(agentDir, { recursive: true, force: true });
+await rm(harnessRoot, { recursive: true, force: true });
 ensureDir(dataDir);
-ensureDir(agentDir);
+ensureDir(ompAgentDir);
+ensureDir(piAgentDir);
+ensureDir(mobileProjectDir);
+ensureDir(apiProjectDir);
+ensureDir(longProjectDir);
 
 const mobileSessionFile = await seedPiSession({
-	agentDir,
+	agentDir: ompAgentDir,
 	cwd: "/tmp/e2e/mobile-app",
 	sessionName: "push-flow",
 	userText: "Investigate why push registration fails after reinstall.",
 	assistantText: "Initial mobile session seeded.",
 });
-await seedPiSession({
-	agentDir,
+const apiSessionFile = await seedPiSession({
+	agentDir: ompAgentDir,
 	cwd: "/tmp/e2e/api-server",
 	sessionName: "auth-refactor",
 	userText: "Summarize the auth refactor.",
 	assistantText: "Seeded auth refactor session.",
 });
+const piApiSessionFile = await seedPiSession({
+	agentDir: piAgentDir,
+	cwd: "/tmp/e2e/api-server",
+	sessionName: "legacy-review",
+	assistantText: "Legacy pi session seeded.",
+});
 const archivedSessionFile = await seedPiSession({
-	agentDir,
+	agentDir: ompAgentDir,
 	cwd: "/tmp/e2e/api-server",
 	sessionName: "archive/older-run",
 	assistantText: "Archived api-server session.",
 });
 const longProjectSessionFile = await seedPiSession({
-	agentDir,
+	agentDir: ompAgentDir,
 	cwd: "/tmp/e2e/super-long-project-name-for-mobile-testing",
 	sessionName: "mobile polish",
 	assistantText: "Long project session.",
@@ -73,7 +88,8 @@ const server = await createNodeServer({
 		label: "Demo Mac",
 		allowPrivateOnly: false,
 		dataDir,
-		piAgentDir: agentDir,
+		agentDir: ompAgentDir,
+		agentCommand: "omp",
 		webDistDir: join(process.cwd(), "apps/web/dist"),
 		rpcLoadExtensions: false,
 		pollIntervalMs: 10_000,
@@ -137,7 +153,7 @@ const server = await createNodeServer({
 						nativeCommands: [
 							{
 								name: "new",
-								description: "Start a fresh pi session",
+								description: "Start a fresh agent session",
 								insertText: "/new ",
 								requiresIdle: true,
 								changesSession: true,
@@ -246,7 +262,7 @@ const server = await createNodeServer({
 });
 
 await server.start();
-await waitFor(() => server.service.state.sessions.length === 4);
+await waitFor(() => server.service.state.sessions.length === 5);
 const now = Date.now();
 for (const session of server.service.state.sessions) {
 	if (session.sessionFile === mobileSessionFile) {
@@ -255,10 +271,16 @@ for (const session of server.service.state.sessions) {
 		session.lastEventAt = now - 2_000;
 		session.metrics.gitBranch = "main";
 	}
-	if (session.cwd.includes("/tmp/e2e/api-server") && session.sessionName === "auth-refactor") {
+	if (session.sessionFile === apiSessionFile) {
 		session.createdAt = now - 14_400_000;
 		session.modifiedAt = now - 60_000;
 		session.lastEventAt = now - 60_000;
+		session.metrics.gitBranch = "feature/refactor-auth";
+	}
+	if (session.sessionFile === piApiSessionFile) {
+		session.createdAt = now - 21_600_000;
+		session.modifiedAt = now - 120_000;
+		session.lastEventAt = now - 120_000;
 		session.metrics.gitBranch = "feature/refactor-auth";
 	}
 	if (session.sessionFile === longProjectSessionFile) {
@@ -289,10 +311,15 @@ for (const session of server.service.state.sessions) {
 		session.modifiedAt = now - 2_000;
 		session.lastEventAt = now - 1_000;
 	}
-	if (session.cwd.includes("/tmp/e2e/api-server") && session.sessionName === "auth-refactor") {
+	if (session.sessionFile === apiSessionFile) {
 		session.createdAt = now - 14_400_000;
 		session.modifiedAt = now - 60_000;
 		session.lastEventAt = now - 60_000;
+	}
+	if (session.sessionFile === piApiSessionFile) {
+		session.createdAt = now - 21_600_000;
+		session.modifiedAt = now - 120_000;
+		session.lastEventAt = now - 120_000;
 	}
 	if (session.sessionFile === longProjectSessionFile) {
 		session.createdAt = now - 172_800_000;

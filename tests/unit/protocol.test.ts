@@ -24,6 +24,7 @@ describe("protocol fixtures", () => {
 	it("parses session schema and detail payloads", () => {
 		const sessionEnvelope = BrowserWsMessageSchema.parse(readFixture("session-upsert.json"));
 		expect(SessionSchema.parse(sessionEnvelope.payload).projectName).toBe("api-server");
+		expect(SessionSchema.parse(sessionEnvelope.payload).harness.id).toBe("omp");
 		expect(SessionSchema.parse(sessionEnvelope.payload).metrics.gitBranch).toBe("feature/refactor-auth");
 		expect(CommandResultPayloadSchema.parse(readFixture("command-result.json").payload).transport).toBe("rpc");
 		expect(SessionDetailSchema.parse(readFixture("session-detail.json"))).toBeTruthy();

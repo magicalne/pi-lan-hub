@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { BrowserWsMessage, CommandResultPayload, SessionHelpers } from "@pi-lan-hub/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
@@ -37,11 +38,13 @@ describe("node-only session-folder + rpc integration", () => {
 	it("serves sessions, attaches for control, switches models, prompts, aborts, and streams browser updates", async () => {
 		const dataDir = await makeTempDir("pi-lan-node-flow-data-");
 		const agentDir = await makeTempDir("pi-lan-node-flow-agent-");
+		const projectDir = await makeTempDir("pi-lan-node-flow-project-");
 		cleanup.push(() => removeTempDir(dataDir));
 		cleanup.push(() => removeTempDir(agentDir));
+		cleanup.push(() => removeTempDir(projectDir));
 		const sessionFile = await seedPiSession({
 			agentDir,
-			cwd: "/tmp/project",
+			cwd: projectDir,
 			sessionName: "integration",
 			userText: "Read this session from disk.",
 			assistantText: "Session file seeded successfully.",
@@ -60,7 +63,8 @@ describe("node-only session-folder + rpc integration", () => {
 				label: "Test Node",
 				allowPrivateOnly: false,
 				dataDir,
-				piAgentDir: agentDir,
+				agentDir: agentDir,
+				agentCommand: "omp",
 				rpcLoadExtensions: false,
 				pollIntervalMs: 200,
 				terminalHistoryLines: 50,
@@ -112,7 +116,7 @@ describe("node-only session-folder + rpc integration", () => {
 								nativeCommands: [
 									{
 										name: "new",
-										description: "Start a fresh pi session",
+										description: "Start a fresh agent session",
 										insertText: "/new ",
 										requiresIdle: true,
 										changesSession: true,
@@ -425,23 +429,31 @@ describe("node-only session-folder + rpc integration", () => {
 		expect(wsMessages.some((message) => message.type === "session.event")).toBe(true);
 	});
 
-	it("lists one non-archived tab session per project and skips newer archived sessions", async () => {
+	it("lists one non-archived tab session per project and harness and skips newer archived sessions", async () => {
 		const dataDir = await makeTempDir("pi-lan-node-multi-data-");
-		const agentDir = await makeTempDir("pi-lan-node-multi-agent-");
+		const harnessRoot = await makeTempDir("pi-lan-node-multi-harnesses-");
+		const ompAgentDir = join(harnessRoot, ".omp", "agent");
+		const piAgentDir = join(harnessRoot, ".pi", "agent");
 		cleanup.push(() => removeTempDir(dataDir));
-		cleanup.push(() => removeTempDir(agentDir));
+		cleanup.push(() => removeTempDir(harnessRoot));
 		await seedPiSession({
-			agentDir,
+			agentDir: ompAgentDir,
 			cwd: "/tmp/project-dedupe",
 			sessionName: "visible session",
 			assistantText: "Visible project session.",
 		});
 		await new Promise((resolve) => setTimeout(resolve, 25));
 		await seedPiSession({
-			agentDir,
+			agentDir: ompAgentDir,
 			cwd: "/tmp/project-dedupe",
 			sessionName: "archive/newer-run",
 			assistantText: "Newer archived project session.",
+		});
+		await seedPiSession({
+			agentDir: piAgentDir,
+			cwd: "/tmp/project-dedupe",
+			sessionName: "legacy pi session",
+			assistantText: "Legacy pi project session.",
 		});
 		const port = await getFreePort();
 		const server = await createNodeServer({
@@ -452,7 +464,8 @@ describe("node-only session-folder + rpc integration", () => {
 				label: "Project Node",
 				allowPrivateOnly: false,
 				dataDir,
-				piAgentDir: agentDir,
+				agentDir: ompAgentDir,
+				agentCommand: "omp",
 				rpcLoadExtensions: false,
 				pollIntervalMs: 200,
 				terminalHistoryLines: 50,
@@ -461,7 +474,7 @@ describe("node-only session-folder + rpc integration", () => {
 		await server.start();
 		cleanup.push(() => server.stop());
 
-		await waitFor(() => server.service.state.sessions.length === 2);
+		await waitFor(() => server.service.state.sessions.length === 3);
 		const response = await fetch(`http://127.0.0.1:${port}/api/sessions`);
 		expect(response.ok).toBe(true);
 		const sessions = (await response.json()) as Array<{
@@ -469,21 +482,46 @@ describe("node-only session-folder + rpc integration", () => {
 			sessionName?: string;
 			archived: boolean;
 			sessionInstanceId: string;
+			harness: { id: string; label: string };
 		}>;
-		expect(sessions).toHaveLength(1);
-		expect(sessions[0]).toMatchObject({
-			projectName: "project-dedupe",
-			sessionName: "visible session",
-			archived: false,
-		});
+		expect(sessions).toHaveLength(2);
+		expect(sessions).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					projectName: "project-dedupe",
+					sessionName: "visible session",
+					archived: false,
+					harness: { id: "omp", label: "OMP" },
+				}),
+				expect.objectContaining({
+					projectName: "project-dedupe",
+					sessionName: "legacy pi session",
+					archived: false,
+					harness: { id: "pi", label: "pi" },
+				}),
+			]),
+		);
 
 		const bootstrapResponse = await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
 		expect(bootstrapResponse.ok).toBe(true);
 		const bootstrap = (await bootstrapResponse.json()) as {
-			sessions: Array<{ sessionName?: string; archived: boolean }>;
+			sessions: Array<{ sessionName?: string; archived: boolean; harness: { id: string; label: string } }>;
 		};
-		expect(bootstrap.sessions).toHaveLength(1);
-		expect(bootstrap.sessions[0]).toMatchObject({ sessionName: "visible session", archived: false });
+		expect(bootstrap.sessions).toHaveLength(2);
+		expect(bootstrap.sessions).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					sessionName: "visible session",
+					archived: false,
+					harness: { id: "omp", label: "OMP" },
+				}),
+				expect.objectContaining({
+					sessionName: "legacy pi session",
+					archived: false,
+					harness: { id: "pi", label: "pi" },
+				}),
+			]),
+		);
 
 		const wsBootstrap = await new Promise<BrowserWsMessage>((resolve) => {
 			const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/browser`);
@@ -494,16 +532,37 @@ describe("node-only session-folder + rpc integration", () => {
 		});
 		expect(wsBootstrap.type).toBe("bootstrap");
 		if (wsBootstrap.type === "bootstrap") {
-			expect(wsBootstrap.payload.sessions).toHaveLength(1);
-			expect(wsBootstrap.payload.sessions[0]).toMatchObject({ sessionName: "visible session", archived: false });
+			expect(wsBootstrap.payload.sessions).toHaveLength(2);
+			expect(wsBootstrap.payload.sessions).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						sessionName: "visible session",
+						archived: false,
+						harness: { id: "omp", label: "OMP" },
+					}),
+					expect.objectContaining({
+						sessionName: "legacy pi session",
+						archived: false,
+						harness: { id: "pi", label: "pi" },
+					}),
+				]),
+			);
 		}
 
+		const ompSession = sessions.find((session) => session.harness.id === "omp");
+		expect(ompSession).toBeTruthy();
 		const detailResponse = await fetch(
-			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessions[0]!.sessionInstanceId)}`,
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(ompSession!.sessionInstanceId)}`,
 		);
 		expect(detailResponse.ok).toBe(true);
-		const detail = (await detailResponse.json()) as { session: { sessionName?: string; archived: boolean } };
-		expect(detail.session).toMatchObject({ sessionName: "visible session", archived: false });
+		const detail = (await detailResponse.json()) as {
+			session: { sessionName?: string; archived: boolean; harness: { id: string; label: string } };
+		};
+		expect(detail.session).toMatchObject({
+			sessionName: "visible session",
+			archived: false,
+			harness: { id: "omp", label: "OMP" },
+		});
 	});
 
 	it("maps missing sessions to 404 and read-only prompts to 409", async () => {
@@ -526,7 +585,8 @@ describe("node-only session-folder + rpc integration", () => {
 				label: "Error Node",
 				allowPrivateOnly: false,
 				dataDir,
-				piAgentDir: agentDir,
+				agentDir: agentDir,
+				agentCommand: "omp",
 				rpcLoadExtensions: false,
 				pollIntervalMs: 200,
 				terminalHistoryLines: 50,
@@ -541,6 +601,19 @@ describe("node-only session-folder + rpc integration", () => {
 		const missingResponse = await fetch(`http://127.0.0.1:${port}/api/sessions/missing-session`);
 		expect(missingResponse.status).toBe(404);
 		expect(await missingResponse.json()).toMatchObject({ error: expect.stringContaining("Unknown session") });
+
+		const attachResponse = await fetch(
+			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/attach`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ confirmTakeover: true }),
+			},
+		);
+		expect(attachResponse.status).toBe(409);
+		expect(await attachResponse.json()).toMatchObject({
+			error: "Session working directory is unavailable: /tmp/error-project",
+		});
 
 		const promptResponse = await fetch(
 			`http://127.0.0.1:${port}/api/sessions/${encodeURIComponent(sessionId)}/prompt`,
@@ -577,7 +650,8 @@ describe("node-only session-folder + rpc integration", () => {
 				label: "Restart Node",
 				allowPrivateOnly: false,
 				dataDir,
-				piAgentDir: agentDir,
+				agentDir: agentDir,
+				agentCommand: "omp",
 				rpcLoadExtensions: false,
 				pollIntervalMs: 200,
 				terminalHistoryLines: 50,
@@ -635,7 +709,8 @@ describe("node-only session-folder + rpc integration", () => {
 				label: "Scan Node",
 				allowPrivateOnly: false,
 				dataDir,
-				piAgentDir: agentDir,
+				agentDir: agentDir,
+				agentCommand: "omp",
 				rpcLoadExtensions: false,
 				pollIntervalMs: 200,
 				terminalHistoryLines: 50,

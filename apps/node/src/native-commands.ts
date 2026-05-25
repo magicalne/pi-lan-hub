@@ -3,7 +3,7 @@ import type { NativePiCommandHelper, NativePiCommandName } from "@pi-lan-hub/pro
 export const NATIVE_PI_COMMANDS: NativePiCommandHelper[] = [
 	{
 		name: "new",
-		description: "Start a fresh pi session in the current project.",
+		description: "Start a fresh agent session in the current project.",
 		insertText: "/new ",
 		requiresIdle: true,
 		changesSession: true,
@@ -26,7 +26,7 @@ export const NATIVE_PI_COMMANDS: NativePiCommandHelper[] = [
 	},
 	{
 		name: "session",
-		description: "Show current pi session file, id, model, queue, and token stats.",
+		description: "Show current session file, id, model, queue, and token stats.",
 		insertText: "/session ",
 		requiresIdle: false,
 		changesSession: false,
@@ -56,7 +56,7 @@ export const NATIVE_PI_COMMANDS: NativePiCommandHelper[] = [
 	},
 	{
 		name: "abort",
-		description: "Abort the current pi agent operation.",
+		description: "Abort the current agent operation.",
 		insertText: "/abort ",
 		requiresIdle: false,
 		changesSession: false,
@@ -83,7 +83,7 @@ export type ParsedNativePiCommand =
 export function nativePiCommandForName(name: NativePiCommandName): NativePiCommandHelper {
 	const command = NATIVE_PI_COMMAND_BY_NAME.get(name);
 	if (!command) {
-		throw new Error(`Unknown native pi command: ${name}`);
+		throw new Error(`Unknown native agent command: ${name}`);
 	}
 	return command;
 }

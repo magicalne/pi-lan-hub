@@ -78,10 +78,10 @@ export function useBrowserConnection(options: { reconnectDelayMs?: (attempt: num
 				setServerStatus("connected");
 			});
 			socket.addEventListener("close", () => {
-				handleDisconnect("Lost live connection to the pi node. Reconnecting…");
+				handleDisconnect("Lost live connection to the node. Reconnecting…");
 			});
 			socket.addEventListener("error", () => {
-				handleDisconnect("Lost live connection to the pi node. Reconnecting…");
+				handleDisconnect("Lost live connection to the node. Reconnecting…");
 			});
 			socket.addEventListener("message", (event) => {
 				try {

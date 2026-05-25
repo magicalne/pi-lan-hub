@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { defaultDataDir, ensureDir } from "@pi-lan-hub/shared";
 import { maybeWaitForRestartParent } from "./restart-controller.ts";
@@ -35,19 +36,25 @@ Options:
   --host <host>              Node host to bind (default: 0.0.0.0)
   --port <port>              Node port (default: 8347)
   --web-dist <path>          Built web assets dir for the node-served UI
-  --pi-command <path>        pi executable path
-  --node-command <path>      node executable path for pi shebang resolution
-  --pi-agent-dir <path>      Override PI agent dir
+  --agent-command <path>     Agent executable path (default: omp)
+  --pi-command <path>        Legacy alias for --agent-command
+  --node-command <path>      node executable path for runtime shebang resolution
+  --agent-dir <path>         Override agent dir
+  --pi-agent-dir <path>      Legacy alias for --agent-dir
   --label <text>             Node label override
   --poll-interval-ms <ms>    Session polling interval override
   --allow-public             Disable private-LAN guardrail
-  --no-rpc-extensions        Start pi RPC without loading extensions
+  --no-rpc-extensions        Start agent RPC without loading extensions
 `);
 }
 
 function stringFlag(flags: Map<string, string | boolean>, key: string): string | undefined {
 	const value = flags.get(key);
 	return typeof value === "string" ? String(value) : undefined;
+}
+
+function stringFlagChoice(flags: Map<string, string | boolean>, key: string, legacyKey?: string): string | undefined {
+	return stringFlag(flags, key) ?? (legacyKey ? stringFlag(flags, legacyKey) : undefined);
 }
 
 function numberFlag(flags: Map<string, string | boolean>, key: string, fallback: number): number {
@@ -69,8 +76,8 @@ function prependPath(existing: string | undefined, commandPath?: string): string
 	return `${commandDir}:${existing}`;
 }
 
-function applyRuntimePath(nodeCommand?: string, bunCommand?: string) {
-	const nextPath = prependPath(prependPath(process.env.PATH, nodeCommand), bunCommand);
+function applyRuntimePath(nodeCommand?: string) {
+	const nextPath = prependPath(process.env.PATH, nodeCommand);
 	if (nextPath) {
 		process.env.PATH = nextPath;
 	}
@@ -96,22 +103,79 @@ function webDistFromFlags(flags: Map<string, string | boolean>, repoRoot: string
 	return stringFlag(flags, "web-dist") ?? join(repoRoot, "apps/web/dist");
 }
 
+function isCompiledLauncher(importMetaUrl: string): boolean {
+	return importMetaUrl.includes("$bunfs") || importMetaUrl.includes("~BUN") || importMetaUrl.includes("%7EBUN");
+}
+
+function nativeCacheDir(): string {
+	const xdgDataHome = process.env.XDG_DATA_HOME;
+	if (xdgDataHome && existsSync(join(xdgDataHome, "omp"))) {
+		return join(xdgDataHome, "omp", "natives");
+	}
+	return join(homedir(), ".omp", "natives");
+}
+
+function syncNativeAddon(sourcePath: string, targetPath: string) {
+	if (existsSync(targetPath)) {
+		const sourceStat = statSync(sourcePath);
+		const targetStat = statSync(targetPath);
+		if (sourceStat.size === targetStat.size) return;
+	}
+	copyFileSync(sourcePath, targetPath);
+}
+
+export function ensureCompiledLauncherNatives(repoRoot: string, packageDir: string, importMetaUrl = import.meta.url) {
+	if (!isCompiledLauncher(importMetaUrl)) return;
+	if (!existsSync(packageDir)) {
+		throw new Error(
+			`Compiled launcher could not find ${packageDir}. Run bun install in ${repoRoot} before starting the launcher.`,
+		);
+	}
+
+	const realPackageDir = realpathSync(packageDir);
+	const nativesPackageDir = join(dirname(realPackageDir), "pi-natives");
+	const nativeDir = join(nativesPackageDir, "native");
+	const packageJsonPath = join(nativesPackageDir, "package.json");
+	if (!existsSync(nativeDir) || !existsSync(packageJsonPath)) {
+		throw new Error(
+			`Compiled launcher could not find @oh-my-pi/pi-natives under ${repoRoot}. Run bun install before starting the launcher.`,
+		);
+	}
+
+	const { version } = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { version?: string };
+	if (!version) {
+		throw new Error(`Compiled launcher could not read the @oh-my-pi/pi-natives version from ${packageJsonPath}.`);
+	}
+
+	const addonPrefix = `pi_natives.${process.platform}-${process.arch}`;
+	const addonFiles = readdirSync(nativeDir).filter((file) => file.startsWith(addonPrefix) && file.endsWith(".node"));
+	if (addonFiles.length === 0) {
+		throw new Error(`Compiled launcher could not find a ${addonPrefix} native addon in ${nativeDir}.`);
+	}
+
+	const targetDir = join(nativeCacheDir(), version);
+	mkdirSync(targetDir, { recursive: true });
+	for (const addonFile of addonFiles) {
+		syncNativeAddon(join(nativeDir, addonFile), join(targetDir, addonFile));
+	}
+}
+
 async function loadNodeRuntime(repoRoot: string) {
-	const packageDir = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent");
+	const packageDir = join(repoRoot, "node_modules", "@oh-my-pi", "pi-coding-agent");
 	if (!process.env.PI_PACKAGE_DIR && existsSync(packageDir)) {
 		process.env.PI_PACKAGE_DIR = packageDir;
 	}
+	ensureCompiledLauncherNatives(repoRoot, packageDir);
 	return import("./node-runtime.ts");
 }
 
 function nodeArgv(options: {
-	serviceName: string;
 	dataDir: string;
 	host: string;
 	port: number;
 	webDist: string;
-	piCommand?: string;
-	piAgentDir?: string;
+	agentCommand?: string;
+	agentDir?: string;
 	label?: string;
 	pollIntervalMs?: number;
 	allowPublic?: boolean;
@@ -129,11 +193,11 @@ function nodeArgv(options: {
 		"--web-dist",
 		options.webDist,
 	];
-	if (options.piCommand) {
-		argv.push("--pi-command", options.piCommand);
+	if (options.agentCommand) {
+		argv.push("--agent-command", options.agentCommand);
 	}
-	if (options.piAgentDir) {
-		argv.push("--pi-agent-dir", options.piAgentDir);
+	if (options.agentDir) {
+		argv.push("--agent-dir", options.agentDir);
 	}
 	if (options.label) {
 		argv.push("--label", options.label);
@@ -158,13 +222,12 @@ async function runLauncher(flags: Map<string, string | boolean>) {
 	const { nodeStartupLines, startNodeServerFromArgv } = await loadNodeRuntime(repoRoot);
 	const { server, config, configPath } = await startNodeServerFromArgv(
 		nodeArgv({
-			serviceName: "stable",
 			dataDir: dataDirFromFlags(flags, "stable"),
 			host: hostFromFlags(flags),
 			port: numberFlag(flags, "port", 8347),
 			webDist: webDistFromFlags(flags, repoRoot),
-			piCommand: stringFlag(flags, "pi-command"),
-			piAgentDir: stringFlag(flags, "pi-agent-dir"),
+			agentCommand: stringFlagChoice(flags, "agent-command", "pi-command"),
+			agentDir: stringFlagChoice(flags, "agent-dir", "pi-agent-dir"),
 			label: stringFlag(flags, "label"),
 			pollIntervalMs: stringFlag(flags, "poll-interval-ms") ? numberFlag(flags, "poll-interval-ms", 2000) : undefined,
 			allowPublic: flags.get("allow-public") === true,
@@ -218,7 +281,9 @@ async function main() {
 	await runLauncher(flags);
 }
 
-main().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exit(1);
-});
+if (import.meta.main) {
+	main().catch((error) => {
+		console.error(error instanceof Error ? error.message : error);
+		process.exit(1);
+	});
+}

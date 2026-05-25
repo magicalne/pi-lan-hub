@@ -17,17 +17,20 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await page.getByTestId("session-drawer-toggle").click();
 	await expect(page.getByTestId("session-tabs-sidebar")).toBeVisible();
 	const tabs = page.locator(".session-tab");
-	await expect(tabs).toHaveCount(3);
-	await expect(tabs.first()).toContainText("mobile-app");
-	await expect(tabs.nth(1)).toContainText("api-server");
-	await expect(tabs.nth(2)).toContainText(/super-long-project/i);
+	await expect(tabs).toHaveCount(4);
+	await expect(tabs.first()).toContainText(/mobile-app.*OMP/i);
+	await expect(tabs.nth(1)).toContainText(/api-server.*OMP/i);
+	await expect(tabs.nth(2)).toContainText(/api-server.*pi/i);
+	await expect(tabs.nth(3)).toContainText(/super-long-project.*OMP/i);
 
-	await page.getByRole("button", { name: /api-server.*auth-refactor/i }).click();
+	await page.getByRole("button", { name: /api-server.*pi.*legacy-review/i }).click();
 	await expect(page.locator(".conversation-strip")).toContainText("api-server");
+	await expect(page.locator(".conversation-strip")).toContainText(/pi ·/i);
 	await expect(page.getByTestId("attach-session")).toBeVisible();
 	await page.getByTestId("attach-session").click();
 	await expect(page.getByTestId("attach-confirmation")).toContainText("Attach to this session?");
 	await expect(page.getByTestId("attach-confirmation")).toContainText("prompts require explicit control");
+	await expect(page.getByTestId("attach-confirmation")).toContainText(/pi in RPC mode/i);
 	await page.getByTestId("attach-confirm").click();
 
 	await expect(page.getByTestId("prompt-sheet")).toBeVisible();

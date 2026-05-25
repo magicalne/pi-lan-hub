@@ -86,7 +86,7 @@ describe("rpc controller helpers", () => {
 				selected: false,
 				selectable: false,
 				settingsRef: "deepseek/deepseek-v4-pro",
-				unavailableReason: "Listed in settings.json but not found in the current pi model registry.",
+				unavailableReason: "Listed in settings.json but not found in the current runtime model registry.",
 			}),
 		]);
 	});
@@ -112,14 +112,14 @@ describe("rpc controller helpers", () => {
 				modelId: "glm-5.1",
 				selectable: false,
 				settingsRef: "glm-5.1",
-				unavailableReason: "Pattern from settings.json did not match any models in the current pi model registry.",
+				unavailableReason: "Pattern from settings.json did not match any models in the current runtime model registry.",
 			}),
 			expect.objectContaining({
 				provider: "github-copilot",
 				modelId: "gpt-5.5",
 				selectable: false,
 				settingsRef: "github-copilot/gpt-5.5",
-				unavailableReason: "Listed in settings.json but not found in the current pi model registry.",
+				unavailableReason: "Listed in settings.json but not found in the current runtime model registry.",
 			}),
 		]);
 	});

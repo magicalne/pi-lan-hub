@@ -59,6 +59,12 @@ export const SessionMetricsSchema = z.object({
 });
 export type SessionMetrics = z.infer<typeof SessionMetricsSchema>;
 
+export const SessionHarnessSchema = z.object({
+	id: z.string().min(1),
+	label: z.string().min(1),
+});
+export type SessionHarness = z.infer<typeof SessionHarnessSchema>;
+
 export const DeviceSchema = z.object({
 	deviceId: z.string(),
 	hostname: z.string(),
@@ -74,6 +80,7 @@ export const SessionSchema = z.object({
 	sessionInstanceId: z.string(),
 	agentRuntimeId: z.string(),
 	deviceId: z.string(),
+	harness: SessionHarnessSchema,
 	cwd: z.string(),
 	projectName: z.string(),
 	sessionId: z.string().default(""),

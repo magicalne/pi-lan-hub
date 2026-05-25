@@ -57,9 +57,7 @@ export function defaultMode(session: SessionRecord): PromptMode {
 }
 
 export function sessionSubtitle(session: SessionRecord) {
-	return session.sessionName
-		? `${session.sessionName} · ${relativeTime(session.createdAt)}`
-		: relativeTime(session.createdAt);
+	return [session.harness.label, session.sessionName, relativeTime(session.createdAt)].filter(Boolean).join(" · ");
 }
 
 export function activeTone(session: SessionRecord) {

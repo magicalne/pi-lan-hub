@@ -1,4 +1,4 @@
-import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import type { SessionRecord, TimelineItem } from "@pi-lan-hub/protocol";
 
 export function projectNameFromCwd(cwd: string): string {
@@ -59,12 +59,17 @@ export function sortSessionTabs(sessions: SessionRecord[], now = Date.now()): Se
 	});
 }
 
+function sessionTabGroupKey(session: Pick<SessionRecord, "cwd" | "projectName" | "harness">): string {
+	const projectKey = session.cwd || session.projectName;
+	return `${session.harness.id}::${projectKey}`;
+}
+
 export function selectSessionTabs(sessions: SessionRecord[], now = Date.now()): SessionRecord[] {
 	const latestVisibleByProject = new Map<string, SessionRecord>();
 
 	for (const session of sessions) {
 		if (isArchivedSession(session)) continue;
-		const projectKey = session.cwd || session.projectName;
+		const projectKey = sessionTabGroupKey(session);
 		const current = latestVisibleByProject.get(projectKey);
 		if (!current || compareSessionRecency(session, current) < 0) {
 			latestVisibleByProject.set(projectKey, session);
@@ -83,32 +88,20 @@ export function stripAnsi(input: string): string {
 	return input.replace(ANSI_CSI_PATTERN, "").replace(ANSI_OSC_PATTERN, "");
 }
 
-export function textFromMessage(message: Message): string {
-	if (message.role === "user") {
-		return typeof message.content === "string"
-			? message.content
-			: message.content
-					.filter((item) => item.type === "text")
-					.map((item) => item.text)
-					.join("\n");
-	}
-	if (message.role === "assistant") {
-		return message.content
-			.filter((item) => item.type === "text")
-			.map((item) => item.text)
-			.join("\n");
-	}
-	return message.content
-		.filter((item) => item.type === "text")
+function textFromContent(content: Message["content"] | ToolResultMessage["content"]): string {
+	if (typeof content === "string") return content;
+	return content
+		.filter((item): item is { type: "text"; text: string } => item.type === "text" && typeof item.text === "string")
 		.map((item) => item.text)
 		.join("\n");
 }
 
+export function textFromMessage(message: Message): string {
+	return textFromContent(message.content);
+}
+
 export function textFromToolResult(toolResult: ToolResultMessage): string {
-	return toolResult.content
-		.filter((item) => item.type === "text")
-		.map((item) => item.text)
-		.join("\n");
+	return textFromContent(toolResult.content);
 }
 
 export function capabilitiesToLabels(session: SessionRecord, now = Date.now()): string[] {

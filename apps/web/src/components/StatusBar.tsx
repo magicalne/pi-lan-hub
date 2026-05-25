@@ -18,6 +18,7 @@ export function StatusBar({ session, onExpand }: { session: SessionRecord; onExp
 		formatUsd(metrics.estimatedCostUsd),
 		`ctx ${contextSummary}/${compactNumber(metrics.contextRemaining)}`,
 		`${compactControlState(session)} ${queueSummary}`,
+		session.harness.label,
 		session.model ?? "model n/a",
 		session.thinkingLevel,
 		relativeTime(session.lastEventAt || session.modifiedAt),
@@ -27,6 +28,7 @@ export function StatusBar({ session, onExpand }: { session: SessionRecord; onExp
 	const projectGroup = metrics.gitBranch ? `${pathSummary}@${metrics.gitBranch}` : pathSummary;
 	const ctxGroup = `ctx ${contextSummary}`;
 	const stateGroup = `${compactControlState(session)} ${queueSummary}`;
+	const harnessGroup = session.harness.label;
 	const modelGroup = session.model ?? "model n/a";
 	const thinkingGroup = session.thinkingLevel ? `think ${session.thinkingLevel}` : null;
 	const tone = compactControlState(session);
@@ -42,6 +44,10 @@ export function StatusBar({ session, onExpand }: { session: SessionRecord; onExp
 					|
 				</span>
 				<span className={`status-seg status-state status-state-${tone}`}>{stateGroup}</span>
+				<span className="status-sep" aria-hidden="true">
+					|
+				</span>
+				<span className="status-seg status-seg-harness">{harnessGroup}</span>
 				<span className="status-sep" aria-hidden="true">
 					|
 				</span>

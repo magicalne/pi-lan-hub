@@ -2,7 +2,7 @@
 
 ## Why this matters
 
-Pi sessions can be controlled by a terminal user simultaneously with the
+Agent sessions can be controlled by a terminal user simultaneously with the
 web UI. If a phone-bound user accidentally takes over an in-flight terminal
 session they can disrupt the workflow. The current UI handles this with:
 
@@ -22,8 +22,8 @@ deliberate, well-explained second step.**
    says: "Read-only — attach to send prompts." This must always be present
    when `controlState !== 'attached'`.
 2. Compose pill in read-only state uses an amber tint (PRD 04).
-3. Attach confirmation sheet keeps its current copy explaining pi RPC
-   control and takeover risk (the e2e test asserts on that copy: "Attach
+3. Attach confirmation sheet keeps its current copy explaining the selected harness
+   RPC control path and takeover risk (the e2e test asserts on that copy: "Attach
    to this session?" and "prompts require explicit control"). We polish
    the typography and add a small icon-led warning row.
 4. After attach, the read-only strip disappears and the dock returns to
@@ -53,8 +53,9 @@ Attach sheet
 │ Attach to this session?            │
 │ ┌───────────────────────────────┐  │
 │ │ ⚠  This node will attach by    │  │
-│ │ spawning pi in RPC mode for    │  │
-│ │ the saved session…             │  │
+│ │ spawning the configured agent  │  │
+│ │ in RPC mode for the saved      │  │
+│ │ session.                       │  │
 │ │                                │  │
 │ │ If another controller is       │  │
 │ │ active, attaching may affect…  │  │

@@ -3,13 +3,17 @@
 	"type": "session.upsert",
 	"ts": 1710000000001,
 	"payload": {
-		"sessionInstanceId": "file__macbook-1__L1VzZXJzL2RlbW8vLnBpL2FnZW50L3Nlc3Npb25zL2FwaS1zZXJ2ZXIvc2Vzcy0xLmpzb25s",
-		"agentRuntimeId": "file__macbook-1__L1VzZXJzL2RlbW8vLnBpL2FnZW50L3Nlc3Npb25zL2FwaS1zZXJ2ZXIvc2Vzcy0xLmpzb25s",
+		"sessionInstanceId": "file__macbook-1__L1VzZXJzL2RlbW8vLm9tcC9hZ2VudC9zZXNzaW9ucy9hcGktc2VydmVyL3Nlc3MtMS5qc29ubA",
+		"agentRuntimeId": "file__macbook-1__L1VzZXJzL2RlbW8vLm9tcC9hZ2VudC9zZXNzaW9ucy9hcGktc2VydmVyL3Nlc3MtMS5qc29ubA",
 		"deviceId": "macbook-1",
+		"harness": {
+			"id": "omp",
+			"label": "OMP"
+		},
 		"cwd": "/Users/demo/work/api-server",
 		"projectName": "api-server",
 		"sessionId": "sess-1",
-		"sessionFile": "/Users/demo/.pi/agent/sessions/api-server/sess-1.jsonl",
+		"sessionFile": "/Users/demo/.omp/agent/sessions/api-server/sess-1.jsonl",
 		"sessionName": "feature/refactor-auth",
 		"archived": false,
 		"model": "anthropic/claude-sonnet-4-5",

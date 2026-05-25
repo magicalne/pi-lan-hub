@@ -17,9 +17,9 @@ export type ModelSettingsConfig = {
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
 const DATE_SUFFIX_PATTERN = /-\d{8}$/;
 const GLOB_PATTERN = /[*?[]/;
-const UNAVAILABLE_EXACT_MODEL_MESSAGE = "Listed in settings.json but not found in the current pi model registry.";
+const UNAVAILABLE_EXACT_MODEL_MESSAGE = "Listed in settings.json but not found in the current runtime model registry.";
 const UNAVAILABLE_PATTERN_MESSAGE =
-	"Pattern from settings.json did not match any models in the current pi model registry.";
+	"Pattern from settings.json did not match any models in the current runtime model registry.";
 
 function isValidThinkingLevel(value: string): boolean {
 	return THINKING_LEVELS.has(value);

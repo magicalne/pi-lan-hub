@@ -1,5 +1,18 @@
-import { type SessionEntry, type SessionInfo, SessionManager } from "@earendil-works/pi-coding-agent";
-import type { QueueStateSource, SessionMetrics, SessionRecord, TimelineItem } from "@pi-lan-hub/protocol";
+import { readdir, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type {
+	FileEntry,
+	SessionEntry,
+	SessionHeader,
+	SessionInfo,
+} from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type {
+	QueueStateSource,
+	SessionHarness,
+	SessionMetrics,
+	SessionRecord,
+	TimelineItem,
+} from "@pi-lan-hub/protocol";
 import { clampTimeline, isArchivedSessionName, latestTimelinePreview, projectNameFromCwd } from "@pi-lan-hub/shared";
 
 type MessageLike = {
@@ -40,9 +53,15 @@ export type SessionControllerOverlay = {
 };
 
 export type SessionSnapshotContext = {
+	harness: SessionHarness;
 	overlay?: SessionControllerOverlay;
 	contextWindow?: number | null;
 	gitBranch?: string;
+};
+
+export type DiscoveredHarnessSession = {
+	harness: SessionHarness;
+	info: SessionInfo;
 };
 
 function textBlocks(value: unknown): string {
@@ -97,7 +116,7 @@ export function deriveLatestModel(entries: SessionEntry[]): string | undefined {
 	for (let index = entries.length - 1; index >= 0; index -= 1) {
 		const entry = entries[index];
 		if (entry?.type === "model_change") {
-			return `${entry.provider}/${entry.modelId}`;
+			return entry.model;
 		}
 	}
 	return undefined;
@@ -107,7 +126,7 @@ export function deriveLatestThinkingLevel(entries: SessionEntry[]): string | und
 	for (let index = entries.length - 1; index >= 0; index -= 1) {
 		const entry = entries[index];
 		if (entry?.type === "thinking_level_change") {
-			return entry.thinkingLevel;
+			return entry.thinkingLevel ?? undefined;
 		}
 	}
 	return undefined;
@@ -283,13 +302,105 @@ export function deriveSessionMetrics(
 	};
 }
 
-export function openSessionSnapshot(
+function isSessionHeader(entry: FileEntry | undefined): entry is SessionHeader {
+	return entry?.type === "session" && typeof entry.id === "string" && typeof entry.cwd === "string";
+}
+
+function firstUserMessage(entries: SessionEntry[]): string {
+	for (const entry of entries) {
+		if (entry.type !== "message") continue;
+		const message = entry.message as MessageLike;
+		if (message.role === "user") {
+			return textFromAgentMessage(message);
+		}
+	}
+	return "";
+}
+
+function combinedMessageText(entries: SessionEntry[]): string {
+	return entries
+		.filter((entry): entry is Extract<SessionEntry, { type: "message" }> => entry.type === "message")
+		.map((entry) => textFromAgentMessage(entry.message as MessageLike))
+		.filter(Boolean)
+		.join("\n\n");
+}
+
+function createdDate(header: SessionHeader, fallbackMs: number): Date {
+	const timestamp = Date.parse(header.timestamp);
+	return new Date(Number.isNaN(timestamp) ? fallbackMs : timestamp);
+}
+
+async function listSessionFiles(sessionRoot: string): Promise<string[]> {
+	try {
+		const harnessDirs = await readdir(sessionRoot, { withFileTypes: true });
+		const perProjectFiles = await Promise.all(
+			harnessDirs
+				.filter((entry) => entry.isDirectory())
+				.map(async (entry) => {
+					const projectRoot = resolve(join(sessionRoot, entry.name));
+					const files = await readdir(projectRoot, { withFileTypes: true });
+					return files
+						.filter((file) => file.isFile() && file.name.endsWith(".jsonl"))
+						.map((file) => join(projectRoot, file.name));
+				}),
+		);
+		return perProjectFiles.flat();
+	} catch {
+		return [];
+	}
+}
+
+export async function listHarnessSessions(
+	harness: DiscoveredHarnessSession["harness"] & { sessionRoot: string },
+): Promise<DiscoveredHarnessSession[]> {
+	const { loadEntriesFromFile } = await import("@oh-my-pi/pi-coding-agent/session/session-manager");
+	const files = await listSessionFiles(harness.sessionRoot);
+	const discovered = await Promise.all<DiscoveredHarnessSession | undefined>(
+		files.map(async (filePath) => {
+			try {
+				const fileEntries = (await loadEntriesFromFile(filePath)) as FileEntry[];
+				const header = fileEntries[0];
+				if (!isSessionHeader(header)) return undefined;
+				const entries = fileEntries.slice(1) as SessionEntry[];
+				const fileStat = await stat(filePath);
+				const messageCount = entries.filter((entry) => entry.type === "message").length;
+				const info: SessionInfo = {
+					path: filePath,
+					id: header.id,
+					cwd: header.cwd,
+					title: header.title,
+					created: createdDate(header, fileStat.mtimeMs),
+					modified: fileStat.mtime,
+					messageCount,
+					size: fileStat.size,
+					firstMessage: firstUserMessage(entries),
+					allMessagesText: combinedMessageText(entries),
+				};
+				return {
+					harness: {
+						id: harness.id,
+						label: harness.label,
+					},
+					info,
+				};
+			} catch {
+				return undefined;
+			}
+		}),
+	);
+	return discovered
+		.filter((entry): entry is DiscoveredHarnessSession => entry !== undefined)
+		.sort((a, b) => b.info.modified.getTime() - a.info.modified.getTime());
+}
+
+export async function openSessionSnapshot(
 	deviceId: string,
 	info: SessionInfo,
-	context: SessionSnapshotContext = {},
-): { session: SessionRecord; timeline: TimelineItem[] } {
-	const sessionManager = SessionManager.open(info.path);
-	const entries = sessionManager.getBranch();
+	context: SessionSnapshotContext,
+): Promise<{ session: SessionRecord; timeline: TimelineItem[] }> {
+	const { loadEntriesFromFile } = await import("@oh-my-pi/pi-coding-agent/session/session-manager");
+	const fileEntries = (await loadEntriesFromFile(info.path)) as FileEntry[];
+	const entries = (isSessionHeader(fileEntries[0]) ? fileEntries.slice(1) : []) as SessionEntry[];
 	const sessionInstanceId = sessionInstanceIdForFile(deviceId, info.path);
 	const timeline = timelineFromEntries(sessionInstanceId, entries);
 	const lastPreview = context.overlay?.isStreaming
@@ -306,18 +417,20 @@ export function openSessionSnapshot(
 				gitBranch: context.overlay.metrics.gitBranch ?? context.gitBranch,
 			}
 		: fileMetrics;
+	const sessionName = context.overlay?.sessionName ?? info.title;
 
 	return {
 		session: {
 			sessionInstanceId,
 			agentRuntimeId: context.overlay?.agentRuntimeId ?? sessionInstanceId,
 			deviceId,
+			harness: context.harness,
 			cwd: info.cwd,
 			projectName: projectNameFromCwd(info.cwd),
 			sessionId: context.overlay?.sessionId ?? info.id,
 			sessionFile: info.path,
-			sessionName: context.overlay?.sessionName ?? info.name,
-			archived: isArchivedSessionName(info.name),
+			sessionName,
+			archived: isArchivedSessionName(sessionName),
 			model: context.overlay?.model ?? baseModel,
 			thinkingLevel: context.overlay?.thinkingLevel ?? baseThinkingLevel,
 			isStreaming: context.overlay?.isStreaming ?? false,

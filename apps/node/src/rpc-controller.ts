@@ -1,6 +1,8 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { closeSync, existsSync, openSync, readSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type {
 	NativePiCommandName,
 	NormalizedSessionEvent,
@@ -28,9 +30,16 @@ export type CreateRpcSessionControllerOptions = {
 	cwd: string;
 	agentDir?: string;
 	loadExtensions?: boolean;
-	piCommand?: string;
+	agentCommand?: string;
 	onEvent: (event: NormalizedSessionEvent) => void;
 	onState: (overlay: SessionControllerOverlay) => void;
+};
+
+type RuntimeSettings = {
+	get(path: "enabledModels"): string[];
+	getModelRole(role: string): string | undefined;
+	getAgentDir(): string;
+	cloneForCwd(cwd: string): Promise<RuntimeSettings>;
 };
 
 export interface AttachedSessionController {
@@ -119,6 +128,125 @@ function modelReference(model?: { provider?: string; id?: string } | null) {
 
 function modelName(model?: { provider?: string; id?: string } | null) {
 	return modelReference(model);
+}
+
+function prependCommandDirToPath(existing: string | undefined, command?: string): string | undefined {
+	if (!command || (!command.includes("/") && !command.includes("\\"))) return existing;
+	const commandDir = dirname(command);
+	if (!commandDir || commandDir === ".") return existing;
+	if (!existing || existing.length === 0) return commandDir;
+	const parts = existing.split(delimiter);
+	if (parts.includes(commandDir)) return existing;
+	return `${commandDir}${delimiter}${existing}`;
+}
+function pathEnvKey(env: NodeJS.ProcessEnv): string {
+	return Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+}
+
+type SpawnCommand = {
+	command: string;
+	args: string[];
+};
+
+function readShebang(commandPath: string): string | undefined {
+	let fd: number | undefined;
+	try {
+		fd = openSync(commandPath, "r");
+		const buffer = Buffer.alloc(256);
+		const bytesRead = readSync(fd, buffer, 0, buffer.length, 0);
+		const prefix = buffer.toString("utf8", 0, bytesRead);
+		if (!prefix.startsWith("#!")) return undefined;
+		const newlineIndex = prefix.indexOf("\n");
+		const line = (newlineIndex === -1 ? prefix : prefix.slice(0, newlineIndex)).replace(/\r$/, "");
+		return line.slice(2).trim();
+	} catch {
+		return undefined;
+	} finally {
+		if (fd !== undefined) closeSync(fd);
+	}
+}
+
+function parseShebangCommand(shebang: string): SpawnCommand | undefined {
+	const parts = shebang.split(/\s+/).filter(Boolean);
+	if (parts.length === 0) return undefined;
+	if (parts[0] === "/usr/bin/env") {
+		const envArgs = parts[1] === "-S" ? parts.slice(2) : parts.slice(1);
+		const command = envArgs[0];
+		if (!command) return undefined;
+		return { command, args: envArgs.slice(1) };
+	}
+	const command = parts[0];
+	if (!command) return undefined;
+	return { command, args: parts.slice(1) };
+}
+
+function resolveExecutableInPath(command: string, pathValue: string | undefined): string | undefined {
+	if (!pathValue) return undefined;
+	for (const dir of pathValue.split(delimiter)) {
+		if (!dir) continue;
+		const candidate = join(dir, command);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
+function resolveInterpreterCommand(command: string, env: NodeJS.ProcessEnv): string | undefined {
+	if (command.includes("/") || command.includes("\\")) {
+		return existsSync(command) ? command : undefined;
+	}
+	const fromPath = resolveExecutableInPath(command, env[pathEnvKey(env)]);
+	if (fromPath) return fromPath;
+	if (command === "bun") {
+		const fallbackCandidates = [
+			env.BUN_INSTALL ? join(env.BUN_INSTALL, "bin", "bun") : undefined,
+			join(homedir(), ".bun", "bin", "bun"),
+			"/opt/homebrew/bin/bun",
+			"/usr/local/bin/bun",
+		].filter((candidate): candidate is string => Boolean(candidate));
+		return fallbackCandidates.find((candidate) => existsSync(candidate));
+	}
+	return undefined;
+}
+
+function resolveSpawnCommand(command: string, args: string[], env: NodeJS.ProcessEnv): SpawnCommand {
+	if (!command.includes("/") && !command.includes("\\")) {
+		return { command, args };
+	}
+	let resolvedCommand = command;
+	try {
+		resolvedCommand = realpathSync(command);
+	} catch {
+		return { command, args };
+	}
+	const shebang = readShebang(resolvedCommand);
+	if (!shebang) {
+		return { command, args };
+	}
+	const interpreter = parseShebangCommand(shebang);
+	if (!interpreter) {
+		return { command, args };
+	}
+	const interpreterCommand = resolveInterpreterCommand(interpreter.command, env);
+	if (!interpreterCommand) {
+		throw new Error(
+			`Unable to resolve ${interpreter.command} for ${command}. Ensure the runtime interpreter is installed and on PATH.`,
+		);
+	}
+	return {
+		command: interpreterCommand,
+		args: [...interpreter.args, resolvedCommand, ...args],
+	};
+}
+
+function defaultModelConfig(settings: Pick<RuntimeSettings, "getModelRole">) {
+	const modelRef = settings.getModelRole("default");
+	if (!modelRef) return {};
+	const slashIndex = modelRef.indexOf("/");
+	if (slashIndex === -1) return {};
+	const defaultProvider = modelRef.slice(0, slashIndex).trim();
+	const defaultModel = modelRef.slice(slashIndex + 1).trim();
+	if (!defaultProvider || !defaultModel) return {};
+	return { defaultProvider, defaultModel };
 }
 
 function resolveThinkingModel(models: RpcModel[], currentModel?: RpcModel | null): RpcModel | undefined {
@@ -252,7 +380,7 @@ class RpcSessionController implements AttachedSessionController {
 		process: ChildProcessWithoutNullStreams,
 		private readonly onEvent: (event: NormalizedSessionEvent) => void,
 		private readonly onState: (overlay: SessionControllerOverlay) => void,
-		private readonly settingsManager: SettingsManager,
+		private readonly settings: RuntimeSettings,
 	) {
 		this.process = process;
 		const stdoutReader = new RpcLineReader((line) => this.handleLine(line));
@@ -274,18 +402,33 @@ class RpcSessionController implements AttachedSessionController {
 		if (options.agentDir) {
 			env[PI_AGENT_DIR_ENV] = options.agentDir;
 		}
-		const child = spawn(options.piCommand ?? "pi", args, {
-			cwd: options.cwd,
-			env,
-			stdio: ["pipe", "pipe", "pipe"],
-		});
-		const settingsManager = SettingsManager.create(options.cwd, options.agentDir);
+		const pathKey = pathEnvKey(env);
+		env[pathKey] = prependCommandDirToPath(env[pathKey], options.agentCommand);
+		const launch = resolveSpawnCommand(options.agentCommand ?? "omp", args, env);
+		let child: ChildProcessWithoutNullStreams;
+		try {
+			child = spawn(launch.command, launch.args, {
+				cwd: options.cwd,
+				env,
+				stdio: ["pipe", "pipe", "pipe"],
+			});
+		} catch (error) {
+			throw new Error(
+				`Failed to spawn agent runtime ${launch.command}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		const { Settings } = await import("@oh-my-pi/pi-coding-agent/config/settings");
+		const baseSettings = await Settings.init({ cwd: options.cwd, agentDir: options.agentDir });
+		if (options.agentDir && baseSettings.getAgentDir() !== options.agentDir) {
+			throw new Error("Node process already initialized with a different agentDir.");
+		}
+		const settings = await baseSettings.cloneForCwd(options.cwd);
 		const controller = new RpcSessionController(
 			`rpc::${options.sessionFile}`,
 			child,
 			options.onEvent,
 			options.onState,
-			settingsManager,
+			settings,
 		);
 		await controller.refreshOverlay();
 		controller.emitState();
@@ -294,7 +437,7 @@ class RpcSessionController implements AttachedSessionController {
 			ts: Date.now(),
 			noteType: "status",
 			level: "info",
-			text: "Session attached through pi RPC mode.",
+			text: "Session attached through agent RPC mode.",
 		});
 		return controller;
 	}
@@ -614,15 +757,31 @@ class RpcSessionController implements AttachedSessionController {
 	}
 
 	async getHelpers(): Promise<SessionHelpers> {
-		await this.settingsManager.reload().catch(() => undefined);
-		const [state, modelList, commandList] = await Promise.all([
-			this.request<RpcState>({ type: "get_state" }),
-			this.request<RpcModelList>({ type: "get_available_models" }),
-			this.request<RpcCommandList>({ type: "get_commands" }),
-		]);
+		const warnOnce = (message: string) => {
+			if (!this.warnings.includes(message)) {
+				this.pushWarning(message);
+			}
+		};
+		const state = await this.request<RpcState>({ type: "get_state" });
 		this.currentState = { ...this.currentState, ...state };
-		const commands = commandList.commands ?? [];
-		const currentThinkingModel = resolveThinkingModel(modelList.models ?? [], state.model);
+		const [modelListResult, commandListResult] = await Promise.allSettled([
+			this.request<RpcModelList>({ type: "get_available_models" }),
+			this.request<RpcCommandList>({ type: "get_commands" }, 2_000),
+		]);
+		if (modelListResult.status === "rejected") {
+			warnOnce(
+				`Agent RPC model helpers unavailable: ${modelListResult.reason instanceof Error ? modelListResult.reason.message : String(modelListResult.reason)}`,
+			);
+		}
+		if (commandListResult.status === "rejected") {
+			warnOnce(
+				`Agent RPC slash-command helpers unavailable: ${commandListResult.reason instanceof Error ? commandListResult.reason.message : String(commandListResult.reason)}`,
+			);
+		}
+		const runtimeModels =
+			modelListResult.status === "fulfilled" ? (modelListResult.value.models ?? []) : state.model ? [state.model] : [];
+		const commands = commandListResult.status === "fulfilled" ? (commandListResult.value.commands ?? []) : [];
+		const currentThinkingModel = resolveThinkingModel(runtimeModels, state.model);
 		const slashCommands = commands
 			.filter((command) => command.name && command.source !== "skill")
 			.map((command) => ({
@@ -642,10 +801,9 @@ class RpcSessionController implements AttachedSessionController {
 			})
 			.filter((skill) => skill.name);
 		return {
-			models: buildHelperModelOptions(modelList.models ?? [], state.model, {
-				enabledModels: this.settingsManager.getEnabledModels(),
-				defaultProvider: this.settingsManager.getDefaultProvider(),
-				defaultModel: this.settingsManager.getDefaultModel(),
+			models: buildHelperModelOptions(runtimeModels, state.model, {
+				enabledModels: this.settings.get("enabledModels"),
+				...defaultModelConfig(this.settings),
 			}),
 			thinkingLevels: getSupportedThinkingLevels(currentThinkingModel),
 			nativeCommands: NATIVE_PI_COMMANDS,

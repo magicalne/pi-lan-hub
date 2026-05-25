@@ -43,7 +43,7 @@ messages right-aligned bubble, tool calls as low-key inline cards.
 
 ```text
 ┌──────────────────────────────────┐
-│  ● pi                            │
+│  ● agent                         │
 │  Looking at auth.ts and finding  │
 │  the misconfigured middleware.   │
 │                                  │
@@ -54,7 +54,7 @@ messages right-aligned bubble, tool calls as low-key inline cards.
 │      │ fix the bug             │ │  ← right-aligned bubble
 │      └─────────────────────────┘ │
 │                                  │
-│  ● pi  ◌ ◌ ◌  thinking…          │  ← streaming dots
+│  ● agent ◌ ◌ ◌ thinking…         │  ← streaming dots
 │  Patched 3 lines in              │
 │  src/auth/middleware.ts          │
 │                                  │
@@ -76,7 +76,7 @@ messages right-aligned bubble, tool calls as low-key inline cards.
   un-stuck. Tap → smooth scrollTo bottom and re-pin.
 - Empty state: card with `No messages yet.` + helper hint
   `Attach to send your first prompt.` (and when already attached:
-  `Use + New prompt to get pi working.`).
+  `Use + New prompt to get the agent working.`).
 
 ## Acceptance
 

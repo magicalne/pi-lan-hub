@@ -9,7 +9,6 @@ import {
 	writeJsonFile,
 } from "@pi-lan-hub/shared";
 import { type RestartCommand, createSelfRestartLifecycle, maybeWaitForRestartParent } from "./restart-controller.ts";
-import { createNodeServer } from "./server.ts";
 
 export type NodeCliArgMap = Map<string, string | boolean>;
 
@@ -30,11 +29,21 @@ export function parseNodeCliArgs(argv: string[]): NodeCliArgMap {
 	return args;
 }
 
+function stringArg(args: NodeCliArgMap, key: string, legacyKey?: string): string | undefined {
+	const direct = args.get(key);
+	if (typeof direct === "string") return String(direct);
+	if (!legacyKey) return undefined;
+	const legacy = args.get(legacyKey);
+	return typeof legacy === "string" ? String(legacy) : undefined;
+}
+
 export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: string; hostname?: string } = {}) {
 	const cwd = options.cwd ?? process.cwd();
 	const hostname = options.hostname ?? Bun.env.HOSTNAME;
 	const dataDir = ensureDir(typeof args.get("data-dir") === "string" ? String(args.get("data-dir")) : defaultDataDir());
 	const configPath = typeof args.get("config") === "string" ? String(args.get("config")) : nodeConfigPath(dataDir);
+	const agentDir = stringArg(args, "agent-dir", "pi-agent-dir");
+	const agentCommand = stringArg(args, "agent-command", "pi-command");
 
 	if (!existsSync(configPath)) {
 		const defaultConfig = NodeConfigSchema.parse({
@@ -45,8 +54,8 @@ export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: 
 			allowPrivateOnly: args.get("allow-public") !== true,
 			dataDir,
 			webDistDir: join(cwd, "apps/web/dist"),
-			piAgentDir: typeof args.get("pi-agent-dir") === "string" ? String(args.get("pi-agent-dir")) : undefined,
-			piCommand: typeof args.get("pi-command") === "string" ? String(args.get("pi-command")) : "pi",
+			agentDir,
+			agentCommand: agentCommand ?? "omp",
 			rpcLoadExtensions: args.get("no-rpc-extensions") !== true,
 			pollIntervalMs: typeof args.get("poll-interval-ms") === "string" ? Number(args.get("poll-interval-ms")) : 2000,
 			terminalHistoryLines: 2000,
@@ -65,8 +74,8 @@ export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: 
 			typeof args.get("web-dist") === "string"
 				? String(args.get("web-dist"))
 				: (fileConfig.webDistDir ?? join(cwd, "apps/web/dist")),
-		piAgentDir: typeof args.get("pi-agent-dir") === "string" ? String(args.get("pi-agent-dir")) : fileConfig.piAgentDir,
-		piCommand: typeof args.get("pi-command") === "string" ? String(args.get("pi-command")) : fileConfig.piCommand,
+		agentDir: agentDir ?? fileConfig.agentDir,
+		agentCommand: agentCommand ?? fileConfig.agentCommand,
 		rpcLoadExtensions: args.get("no-rpc-extensions") === true ? false : (fileConfig.rpcLoadExtensions ?? true),
 		pollIntervalMs:
 			typeof args.get("poll-interval-ms") === "string"
@@ -84,6 +93,7 @@ export async function startNodeServerFromArgv(
 	await maybeWaitForRestartParent(args);
 	const { config, configPath } = resolveNodeConfigFromArgs(args, options);
 	const lifecycle = options.restartCommand ? createSelfRestartLifecycle(options.restartCommand) : undefined;
+	const { createNodeServer } = await import("./server.ts");
 	const server = await createNodeServer({ config, lifecycle });
 	await server.start();
 	writeJsonFile(configPath, config);
@@ -96,7 +106,7 @@ export function nodeStartupLines(
 ) {
 	const localHost = config.host === "0.0.0.0" ? "localhost" : config.host;
 	return [
-		`pi node listening on http://${config.host}:${config.port}`,
+		`pi-lan-hub node listening on http://${config.host}:${config.port}`,
 		`Open locally: http://${localHost}:${config.port}`,
 		`Config: ${configPath}`,
 		config.allowPrivateOnly

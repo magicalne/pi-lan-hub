@@ -37,8 +37,8 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^1.9.4",
-		"@earendil-works/pi-ai": "^0.74.0",
-		"@earendil-works/pi-coding-agent": "^0.74.0",
+		"@oh-my-pi/pi-ai": "^15.2.4",
+		"@oh-my-pi/pi-coding-agent": "^15.2.4",
 		"@playwright/test": "^1.53.0",
 		"@testing-library/react": "^16.3.0",
 		"@testing-library/user-event": "^14.6.1",

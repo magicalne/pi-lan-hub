@@ -2,11 +2,15 @@
 
 ## Purpose
 
-`pi-lan-hub` is now a **node-only**, LAN-first, mobile-friendly control surface for local `pi` sessions on a single Mac.
+`pi-lan-hub` is now a **node-only**, LAN-first, mobile-friendly control surface for local agent sessions on a single Mac.
 
 Run one node on each Mac you care about.
 There is **no central hub server** anymore.
-Each node serves its own API + web UI and reads the local `pi` session folder directly.
+Each node serves its own API + web UI and reads the local session folders for the configured harness set.
+
+OMP is the default harness.
+A single node may browse multiple local harness homes on the same Mac, starting with OMP and legacy `pi`.
+Attachments and prompt control must use the selected session's own RPC runtime.
 
 ## Read this first
 
@@ -32,20 +36,22 @@ If implementation decisions drift from the plan, update the docs in the same cha
 Keep these rules unless the plan is intentionally revised:
 
 - Topology: **one node per Mac**, no hub.
-- Primary read path: local `~/.pi/agent/sessions/`, read via official `pi` session APIs.
-- Primary control path: node-owned `pi --mode rpc` subprocesses attached explicitly for control.
-- Do **not** write to `pi` session JSONL files directly.
+- Runtime model: one node may project multiple local harness catalogs, but control must stay scoped to the selected session's harness runtime/home.
+- Primary read paths: local harness session folders, defaulting to `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`, read via official session APIs and JSONL parsing only.
+- Primary control path: node-owned harness RPC subprocesses, default `omp --mode rpc` for OMP sessions and `pi --mode rpc` for legacy `pi` sessions, attached explicitly for control.
+- Do **not** write to agent session JSONL files directly.
 - Persisted session JSONL is the source of truth for saved history and metadata.
-- RPC events from the attached `pi` subprocess are the source of truth for live state only while a session is attached.
+- RPC events from the attached agent subprocess are the source of truth for live state only while a session is attached.
 - Keep LAN usage simple; there is no admin-token flow in v1.
 
 ## Non-negotiable implementation rules
 
-- Do **not** write to `pi` session JSONL files.
-- Remote prompting must use `pi --mode rpc` commands, not direct JSONL writes.
+- Do **not** write to agent session JSONL files.
+- Remote prompting must use the configured agent RPC command, not direct JSONL writes.
 - Read-only vs attached state must be obvious in the UI before a prompt is sent.
 - Any takeover risk must be surfaced plainly in the UI.
 - Keep the node server small and direct; do not reintroduce hub-style aggregation layers.
+- Prefer neutral `agent*` config/CLI naming in code and docs; keep legacy `pi*` names only as transition aliases where compatibility requires them.
 
 ## UI change workflow
 
@@ -72,8 +78,8 @@ The UI should remain:
 Important UX expectations:
 
 - left sidebar of session tabs
-- exactly one visible tab per project cwd
-- choose the most recently created **non-archived** session for that project tab
+- exactly one visible tab per project cwd and harness
+- choose the most recently created **non-archived** session for that project+harness tab
 - hide archived sessions from the tab list entirely
 - active tabs tinted purple, inactive tabs gray
 - active tabs first, then sort by session creation time
@@ -124,16 +130,17 @@ The project skill `node-hub-ui-testing` remains appropriate for node + UI verifi
 - Clean up test sessions and sockets after tests finish.
 - tmux is legacy utility surface only, not the main UX.
 
-## `pi` integration notes
+## OMP / agent runtime integration notes
 
-When working on `pi` integration, read the installed `pi` docs referenced in `PLAN.md`, especially the RPC and session docs.
+When working on agent runtime integration, read the installed OMP docs referenced in `PLAN.md`, especially the RPC, session, SDK, model, and skills docs.
 
 Key assumptions in the current architecture:
 
 - `SessionManager.listAll()` and `SessionManager.open()` enumerate and read local sessions
-- `pi --mode rpc --session <file>` provides headless coding-agent control when a node attaches
+- `omp --mode rpc --session <file>` is the default headless control path; legacy environments may override the command explicitly
 - RPC commands `prompt`, `steer`, `follow_up`, `abort`, and `set_model` are the intended control APIs
 - live RPC events drive attached-session state
+- model helper sourcing uses the OMP `Settings` API
 
 ## Keep these files in sync
 

@@ -92,7 +92,7 @@ export async function createNodeServer({ config, serviceDependencies, lifecycle 
 
 	app.get("/api/health", async () => ({
 		ok: true,
-		name: "pi-node",
+		name: "pi-lan-hub-node",
 		version: "0.1.0",
 		time: Date.now(),
 		sessions: selectSessionTabs(service.state.sessions).length,

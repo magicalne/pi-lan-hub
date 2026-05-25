@@ -2,9 +2,12 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 
 const PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
+async function loadSessionManager() {
+	const module = await import("@oh-my-pi/pi-coding-agent/session/session-manager");
+	return module.SessionManager;
+}
 
 export async function makeTempDir(prefix: string) {
 	return mkdtemp(join(tmpdir(), prefix));
@@ -76,13 +79,19 @@ export async function seedPiSession(options: {
 	thinkingLevel?: string;
 }) {
 	return withPiAgentDir(options.agentDir, async () => {
-		const sessionManager = SessionManager.create(options.cwd);
+		const SessionManager = await loadSessionManager();
+		const sessionDir =
+			typeof SessionManager.getDefaultSessionDir === "function"
+				? SessionManager.getDefaultSessionDir(options.cwd, options.agentDir)
+				: join(options.agentDir, "sessions", `--${Buffer.from(options.cwd).toString("base64url")}--`);
+		const sessionManager = SessionManager.create(options.cwd, sessionDir);
 		const model = options.model ?? "claude-sonnet-4-5";
+		const modelRef = model.includes("/") ? model : `anthropic/${model}`;
 		const thinkingLevel = options.thinkingLevel ?? "medium";
-		sessionManager.appendModelChange("anthropic", model);
+		sessionManager.appendModelChange(modelRef);
 		sessionManager.appendThinkingLevelChange(thinkingLevel);
 		if (options.sessionName) {
-			sessionManager.appendSessionInfo(options.sessionName);
+			await sessionManager.setSessionName(options.sessionName, "user");
 		}
 		sessionManager.appendMessage({
 			role: "user",
@@ -114,6 +123,7 @@ export async function seedPiSession(options: {
 				timestamp: Date.now() + 1,
 			} as any);
 		}
+		await sessionManager.flush();
 		const sessionFile = sessionManager.getSessionFile();
 		if (!sessionFile) throw new Error("Failed to create session file");
 		return sessionFile;
@@ -127,7 +137,8 @@ export async function appendPiSessionMessage(options: {
 	text: string;
 }) {
 	return withPiAgentDir(options.agentDir, async () => {
-		const sessionManager = SessionManager.open(options.sessionFile);
+		const SessionManager = await loadSessionManager();
+		const sessionManager = await SessionManager.open(options.sessionFile);
 		if ((options.role ?? "assistant") === "user") {
 			sessionManager.appendMessage({
 				role: "user",
@@ -159,5 +170,6 @@ export async function appendPiSessionMessage(options: {
 				timestamp: Date.now(),
 			} as any);
 		}
+		await sessionManager.flush();
 	});
 }

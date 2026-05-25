@@ -8,7 +8,7 @@ session switch. Currently it carries:
 - a `☰` drawer toggle
 - a kicker (`π node · Demo Mac`)
 - the project name as `<h1>`
-- a metadata line (`3 projects · session-abc`)
+- a metadata line (`3 projects · OMP · session-abc`)
 - two status pills (server status + session primary status)
 
 On a 390px viewport this stacks awkwardly with right-side pills wrapping into

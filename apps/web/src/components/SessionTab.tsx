@@ -25,7 +25,10 @@ export function SessionTab({
 			<span className="session-tab-main">
 				<span className="session-tab-top">
 					<span className="session-tab-title">{truncateLabel(session.projectName, 22)}</span>
-					<span className={`status-pill small ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
+					<span className="session-tab-indicators">
+						<span className="badge session-tab-harness">{session.harness.label}</span>
+						<span className={`status-pill small ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
+					</span>
 				</span>
 				{compact ? (
 					<span className="session-tab-compact-meta">

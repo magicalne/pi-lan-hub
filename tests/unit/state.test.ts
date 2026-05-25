@@ -28,15 +28,16 @@ describe("shared app state reducer", () => {
 		);
 	});
 
-	it("selects one non-archived tab per project and sorts active projects first", () => {
+	it("selects one non-archived tab per project and harness and sorts active sessions first", () => {
 		const initial = createDemoState();
 		const tabs = selectSessionTabs(initial.sessions);
-		expect(tabs).toHaveLength(3);
+		expect(tabs).toHaveLength(4);
 		expect(tabs[0]?.sessionInstanceId).toBe("demo-session-attached");
 		expect(isSessionActive(tabs[0]!)).toBe(true);
 		expect(tabs.map((session) => session.sessionInstanceId)).toEqual([
 			"demo-session-attached",
 			"demo-session-readonly",
+			"demo-session-readonly-pi",
 			"demo-session-long-project",
 		]);
 	});

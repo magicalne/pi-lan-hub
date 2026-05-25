@@ -1,6 +1,6 @@
 # pi-lan-hub
 
-LAN-first, mobile-friendly web control surface for local `pi` sessions.
+LAN-first, mobile-friendly web control surface for local agent sessions, with OMP as the default runtime.
 
 ## What changed
 
@@ -8,10 +8,18 @@ This project is now **node-only**.
 
 - run one node on each Mac
 - open that node directly from your phone or browser
-- browse local session history from `~/.pi/agent/sessions/`
-- attach to a session when you want pi RPC control
+- browse local session history from the local harness session folders, default `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`
+- attach to a session when you want harness RPC control
 
 There is **no hub server** anymore.
+
+## Runtime defaults and compatibility
+
+- New installs default to `omp` and `~/.omp/agent`.
+- One node can project both OMP and legacy `pi` session history when those harness homes exist side-by-side.
+- Attach, prompt, and helper flows use the selected session's own harness runtime (`omp` for OMP sessions, `pi` for legacy `pi` sessions).
+- Existing `pi` installs can still be targeted with `--agent-command "$(which pi)"` and `--agent-dir ~/.pi/agent`.
+- Legacy CLI aliases `--pi-command` and `--pi-agent-dir` remain accepted during the transition.
 
 ## Quick start
 
@@ -61,21 +69,25 @@ Run the stable binary service:
 ./apps/node/dist/pi-lan-hub-launcher \
   --repo-root "$PWD" \
   --port 8347 \
-  --pi-command "$(which pi)" \
+  --agent-command "$(which omp)" \
   --node-command "$(which node)"
 ```
+
+On first start, the compiled launcher stages the matching `@oh-my-pi/pi-natives` addon from the checkout under `--repo-root` into `~/.omp/natives/<version>/`, so keep `bun install` current in that repo before launching it.
 
 Useful launcher flags:
 
 - `--data-dir <path>` for an isolated service state directory
 - `--host <host>` to override bind address
 - `--web-dist <path>` to point at a different built UI directory
-- `--pi-agent-dir <path>` for isolated test sessions
+- `--agent-dir <path>` for isolated test sessions
 - `--label <text>` and `--poll-interval-ms <ms>` for node tuning
 - `--allow-public` to disable the private-LAN guardrail
-- `--no-rpc-extensions` to start pi RPC without extensions
+- `--no-rpc-extensions` to start agent RPC without extensions
 
-If your `pi` command is a Node script, for example `#!/usr/bin/env node` under `~/.bun/bin/pi`, and your Node runtime comes from `fnm`, `nvm`, or another shell-only setup, pass `--node-command` so the launcher can resolve it reliably.
+If your `omp` command is a Node script, for example `#!/usr/bin/env node` under `~/.bun/bin/omp`, and your Node runtime comes from `fnm`, `nvm`, or another shell-only setup, pass `--node-command` so the launcher can resolve it reliably.
+
+If you are still targeting a legacy `pi` install, use `--agent-command "$(which pi)" --agent-dir ~/.pi/agent` or the legacy `--pi-*` aliases.
 
 ## Dev workflow
 
@@ -88,7 +100,7 @@ Use ports different from the stable launcher instance.
 For example, if the binary is using `8347`, use `8348` for dev node and `5173` for dev web:
 
 ```bash
-bun run apps/node/src/cli.ts --port 8348 --pi-command "$(which pi)"
+bun run apps/node/src/cli.ts --port 8348 --agent-command "$(which omp)"
 PI_NODE_URL=http://127.0.0.1:8348 bun run --cwd apps/web dev -- --host 0.0.0.0 --port 5173
 ```
 
@@ -97,7 +109,7 @@ PI_NODE_URL=http://127.0.0.1:8348 bun run --cwd apps/web dev -- --host 0.0.0.0 -
 - left sidebar with one session tab per project
 - markdown chat history
 - sticky prompt composer with stop/model/thinking/slash/skill helpers
-- full-screen mobile-friendly model and thinking pickers sourced from pi runtime + `settings.json`
+- full-screen mobile-friendly model and thinking pickers sourced from the current runtime plus `settings.json`
 - full-screen helper pickers for slash commands and skills
 - trusted-LAN node restart action for CLI/launcher-managed nodes
 - dense bottom status bar

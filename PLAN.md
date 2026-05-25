@@ -2,11 +2,11 @@
 
 ## 1. Project summary
 
-`pi-lan-hub` is now a **node-only** LAN control surface for `pi` sessions.
+`pi-lan-hub` is now a **node-only** LAN control surface for local agent sessions, with OMP as the default runtime.
 
-Run a node on each Mac.
+Run one node on each Mac.
 Open that node in the browser.
-Browse the local session folder, attach to a session when you want control, and send prompts through `pi --mode rpc`, which runs the same coding-agent control layer used by terminal integrations.
+Browse the configured local session folder, attach to a session when you want control, and send prompts through the configured agent RPC command, which defaults to `omp --mode rpc` and uses the same coding-agent control layer as terminal integrations.
 
 There is **no central hub server** anymore.
 
@@ -15,18 +15,21 @@ There is **no central hub server** anymore.
 ### Chosen topology
 
 - one **node server** per Mac
-- no hub
+- multiple local **harness homes** per node when present, starting with OMP + legacy `pi`
+- OMP-first defaults with legacy `pi` compatibility kept for transition and mixed-history browsing
 - no browser auth token in v1
 - LAN-only / trusted-network usage
+
+One node should be able to project both OMP and legacy `pi` session history in the same UI while still attaching with the selected session's own harness runtime.
 
 ### Why
 
 The extra hub layer was unnecessary for the actual workflow.
 The useful part of the product is already local on each Mac:
 
-- session history is in `~/.pi/agent/sessions/`
-- control is available through `pi --mode rpc`
-- the browser only needs one node at a time to read and control those sessions
+- session history is in local harness session folders, default `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`
+- control is available through the matching harness RPC command for the selected session, default `omp --mode rpc` or `pi --mode rpc`
+- the browser only needs one node to read multiple local harness catalogs and route control to the selected harness runtime
 
 Removing the hub reduces:
 
@@ -43,47 +46,54 @@ Phone / Browser
         |
         | HTTP + WebSocket
         v
-+-----------------------------+
-|          pi-node            |
-|-----------------------------|
-| session reader              |
-| - SessionManager.listAll()  |
-| - SessionManager.open()     |
-| - filesystem polling        |
-|-----------------------------|
-| session controller          |
-| - pi --mode rpc subprocess |
-| - explicit attach/detach    |
-| - prompt / steer / follow_up |
-| - abort / setModel          |
-+-----------------------------+
++-----------------------------------+
+|         pi-lan-hub node           |
+|-----------------------------------|
+| session reader                    |
+| - SessionManager.listAll()        |
+| - SessionManager.open()           |
+| - filesystem polling              |
+|-----------------------------------|
+| session controller                |
+| - configured agent --mode rpc     |
+|   subprocess (default: omp)       |
+| - explicit attach/detach          |
+| - prompt / steer / follow_up      |
+| - abort / setModel / setThinking  |
++-----------------------------------+
 ```
 
 ### Source of truth
 
 - persisted history and metadata: local session JSONL files, read through `SessionManager`
-- live attached state: RPC events from the node-owned `pi --mode rpc` subprocess
+- live attached state: RPC events from the node-owned configured agent subprocess
 - after RPC session-changing commands such as `/new`, an attached live session projection may be shown before the empty session file is visible in `SessionManager.listAll()`; persisted JSONL replaces it once available
 - browser state: cache only
 
+### Runtime configuration rules
+
+- internal config and CLI naming should be runtime-neutral: `agentCommand`, `agentDir`, and related `agent*` fields
+- legacy `piCommand`, `piAgentDir`, `--pi-command`, and `--pi-agent-dir` remain accepted as compatibility aliases
+- one node may merge multiple local harness catalogs into one UI, but every attach/prompt action must stay bound to the selected session's own harness runtime/home
+
 ### Non-negotiable rule
 
-Do **not** write to `pi` session JSONL files directly.
+Do **not** write to agent session JSONL files directly.
 
 ## 4. Goals
 
 ### v1 goals
 
-1. Read all local `pi` sessions on the Mac.
-2. Show one visible tab per project cwd, using the most recently created non-archived session.
-3. Let the user explicitly attach to a session for control.
-4. Send prompts through pi RPC mode with:
+1. Read all local agent sessions on the Mac, defaulting to OMP's `~/.omp/agent/sessions/` and legacy `pi`'s `~/.pi/agent/sessions/` when present.
+2. Show one visible tab per project cwd and harness, using the most recently created non-archived session for that project+harness pair.
+3. Make the selected session's harness visible in the UI before attach or prompt actions are taken.
+4. Send prompts through agent RPC mode with:
    - `normal`
    - `steer`
    - `followUp`
 5. Stop the current agent loop from the web UI.
 6. Switch models and thinking levels from the web UI for attached sessions.
-7. Expose native pi slash commands, prompt-template slash commands, extension commands, and skills as composer helpers.
+7. Expose native agent slash commands, prompt-template slash commands, extension commands, and skills as composer helpers.
 8. Support optional voice prompting through the local `dictation` service, inserting the transcript into the composer without auto-send.
 9. Keep the UI comfortably usable on mobile.
 10. Let trusted-LAN users request a node restart from the web UI when the node is running from the CLI or launcher entrypoint.
@@ -95,13 +105,15 @@ Do **not** write to `pi` session JSONL files directly.
 3. Token-based browser auth.
 4. Terminal mirroring as a primary surface.
 5. Direct writes to session JSONL.
+6. Pretending different harnesses are interchangeable at control time; read projection may merge them, but attach/prompt must respect the selected harness.
 
-## 5. `pi` capabilities used
+## 5. Agent runtime capabilities used
 
-Validated against the installed `pi` docs:
+Validated against the installed OMP docs, with legacy `pi` overrides supported only through explicit config compatibility:
 
 - `SessionManager.listAll()` and `SessionManager.open()` for reading saved sessions
-- `pi --mode rpc --session <file>` for explicit control attachment
+- `omp --mode rpc --session <file>` for explicit control attachment by default
+- runtime override support via configured `agentCommand` for legacy environments
 - RPC `prompt`, `steer`, and `follow_up` commands
 - RPC `abort` for stop
 - RPC `set_model` for model switching
@@ -109,7 +121,8 @@ Validated against the installed `pi` docs:
 - RPC `get_available_models` plus `get_state` for the model/thinking helper list
 - RPC `get_session_stats` for dense status-bar data
 - RPC `get_commands` for extension commands, prompt templates, and skills
-- Native RPC command mapping for browser-entered pi slash commands:
+- OMP `Settings` for settings-driven model preference sourcing
+- Native RPC command mapping for browser-entered agent slash commands:
   - `/new` -> `new_session`
   - `/compact [instructions]` -> `compact`
   - `/name <name>` -> `set_session_name`
@@ -125,9 +138,9 @@ The node server owns both the API and the web UI.
 
 ### Read path
 
-- scan `~/.pi/agent/sessions/`
-- open each session with `SessionManager`
-- derive timeline, model, thinking level, token usage, preview text, and metadata
+- scan local harness session folders, default `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`
+- open or parse each session through the official session APIs / JSONL structures
+- derive timeline, harness name, model, thinking level, token usage, preview text, and metadata
 - keep polling for updates
 
 ### Control path
@@ -149,13 +162,13 @@ The node server owns both the API and the web UI.
 ### HTTP
 
 - `GET /api/health`
-- `GET /api/bootstrap` - browser bootstrap projected to one non-archived session tab per project cwd
-- `GET /api/sessions` - project-tab list only, one non-archived session per project cwd
+- `GET /api/bootstrap` - browser bootstrap projected to one non-archived session tab per project cwd and harness
+- `GET /api/sessions` - project-tab list only, one non-archived session per project cwd and harness
 - `GET /api/sessions/:id`
-- `GET /api/sessions/:id/helpers` - includes models, supported thinking levels, native pi commands, prompt-template / extension slash commands, and skills for attached sessions
+- `GET /api/sessions/:id/helpers` - includes models, supported thinking levels, native agent commands, prompt-template / extension slash commands, and skills for attached sessions
 - `POST /api/sessions/:id/attach`
 - `POST /api/sessions/:id/detach`
-- `POST /api/sessions/:id/prompt` - sends normal / steer / follow-up prompts, or dispatches supported native pi slash commands when the text starts with one
+- `POST /api/sessions/:id/prompt` - sends normal / steer / follow-up prompts, or dispatches supported native agent slash commands when the text starts with one
 - `POST /api/sessions/:id/abort`
 - `POST /api/sessions/:id/model`
 - `POST /api/sessions/:id/thinking`
@@ -176,6 +189,7 @@ The node server owns both the API and the web UI.
 A session record should include at least:
 
 - session identity and file path
+- harness identity and display label
 - cwd and project name
 - session name
 - model and thinking level
@@ -190,12 +204,16 @@ A session record should include at least:
 For attached sessions expose:
 
 - settings-driven model choices reconciled against the current RPC runtime
-- supported thinking levels for the current attached model, following pi's own reasoning-level availability rules
-- native pi commands supported by RPC mode (`/new`, `/compact`, `/name`, `/session`, `/fork`, `/clone`, `/export`, `/abort`)
+- supported thinking levels for the current attached model, following the runtime's own reasoning-level availability rules
+- native agent commands supported by RPC mode (`/new`, `/compact`, `/name`, `/session`, `/fork`, `/clone`, `/export`, `/abort`)
 - prompt-template slash commands and extension commands discovered by `get_commands`
 - skills
 
 ## 9. UI spec
+
+The in-product UI copy should stay mostly runtime-neutral (`agent`, `session`, `RPC`, `command`).
+Harness names such as `OMP` and `pi` should appear as explicit metadata in tabs, the selected-session strip, the status bar, and attach/prompt safety surfaces.
+Setup and deployment docs should use explicit OMP naming where runtime configuration matters.
 
 ### Main layout
 
@@ -251,14 +269,14 @@ Rules:
   - stop current loop
   - switch model
   - switch thinking level
-  - native pi slash commands
+  - native agent slash commands
   - prompt-template / extension slash commands
   - skills
   - voice prompt upload / recording when STT is configured
 - helper pickers for model, thinking, slash commands, and skills should use dedicated large-selection surfaces rather than cramped inline lists
 - read-only state must be obvious before send
 - on plain LAN HTTP from phones, in-page browser mic capture may be unavailable; the UI must explain the browser-managed audio-upload fallback inline instead of pretending recording stays inside the page
-- read-only sessions require an explicit attach confirmation that explains RPC control / takeover risk
+- read-only sessions require an explicit attach confirmation that explains agent RPC control / takeover risk
 
 ### Status bar
 
@@ -308,14 +326,18 @@ Verification is mandatory.
 - protocol fixtures
 - shared browser state reducer
 - project-tab selection, ordering, and label trimming helpers
+- config parsing for neutral `agent*` fields plus legacy `pi*` aliases
+- model helper sourcing through OMP `Settings`
 
 #### Integration
 
 - real node server requests over HTTP
-- session discovery from seeded session files
+- session discovery from seeded OMP session files
 - attach / detach
 - prompt dispatch
+- native agent command dispatch
 - model switching
+- thinking-level switching
 - abort
 - disk refresh after session-file changes
 
@@ -324,7 +346,7 @@ Verification is mandatory.
 - mobile layout
 - session drawer/tabs with one visible tab per project
 - attach flow
-- native pi command helper insertion and dispatch (`/compact`, `/new`)
+- native agent command helper insertion and dispatch (`/compact`, `/new`)
 - slash command helper insertion
 - skill helper insertion
 - model switching
@@ -332,6 +354,7 @@ Verification is mandatory.
 - prompt send
 - stop button
 - status bar visibility and density
+- changed visible copy only where intentionally updated
 
 #### tmux smoke
 
@@ -362,10 +385,10 @@ Never point them at the user’s normal tmux server.
 
 ## 13. References
 
-Installed `pi` docs already used by this plan:
+Installed OMP docs already used by this plan:
 
 - `docs/rpc.md`
-- `docs/sdk.md` (for `SessionManager` read-path APIs)
+- `docs/sdk.md` (for `SessionManager` and `Settings` APIs)
 - `docs/session.md`
 - `docs/skills.md`
 - `docs/models.md`

@@ -1,9 +1,10 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
 import {
 	type BrowserWsMessage,
 	type CommandRecord,
 	type CommandResultPayload,
 	type SessionDetail,
+	type SessionHarness,
 	type SessionHelpers,
 	type SessionRecord,
 	type ThinkingLevel,
@@ -27,21 +28,23 @@ import {
 } from "@pi-lan-hub/shared";
 import type { WebSocket } from "ws";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import { type SessionHarnessProfile, resolveNodeHarnesses } from "./harnesses.ts";
 import { nativePiCommandForName, parseNativePiCommand } from "./native-commands.ts";
 import { type AttachedSessionController, createRpcSessionController } from "./rpc-controller.ts";
-import { openSessionSnapshot, sessionInstanceIdForFile } from "./session-catalog.ts";
+import { listHarnessSessions, openSessionSnapshot, sessionInstanceIdForFile } from "./session-catalog.ts";
 
 export type NodeServiceDependencies = {
 	createSessionController?: typeof createRpcSessionController;
 	readGitBranch?: (cwd: string) => Promise<string | undefined>;
 };
 
-const PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
+const AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
 const GIT_BRANCH_TTL_MS = 5_000;
 
 type AttachedControllerContext = {
 	cwd: string;
 	projectName: string;
+	harness: SessionHarness;
 	createdAt: number;
 };
 
@@ -84,13 +87,14 @@ export class NodeService {
 	private readonly knownModifiedAt = new Map<string, number>();
 	private readonly createSessionController: typeof createRpcSessionController;
 	private readonly readGitBranch: (cwd: string) => Promise<string | undefined>;
+	private readonly harnesses: SessionHarnessProfile[];
 	private readonly gitBranchCache = new Map<string, { value?: string; checkedAt: number }>();
 	private readonly controllerContexts = new Map<string, AttachedControllerContext>();
 	private readonly controllerRoutes = new WeakMap<AttachedSessionController, { sessionInstanceId: string }>();
 	private destroyed = false;
 	private pollTimer?: ReturnType<typeof setInterval>;
 	private syncInFlight = false;
-	private previousPiAgentDir = process.env[PI_AGENT_DIR_ENV];
+	private previousAgentDir = process.env[AGENT_DIR_ENV];
 
 	constructor(
 		readonly config: NodeConfig,
@@ -98,6 +102,7 @@ export class NodeService {
 	) {
 		this.createSessionController = dependencies.createSessionController ?? createRpcSessionController;
 		this.readGitBranch = dependencies.readGitBranch ?? defaultReadGitBranch;
+		this.harnesses = resolveNodeHarnesses(config);
 	}
 
 	static load(configPath: string) {
@@ -105,7 +110,7 @@ export class NodeService {
 	}
 
 	async start(): Promise<void> {
-		this.applyPiAgentDir();
+		this.applyAgentDirEnv();
 		this.touchLocalDevice();
 		await this.syncSessionCatalog(true);
 		this.pollTimer = setInterval(() => {
@@ -121,7 +126,7 @@ export class NodeService {
 		}
 		this.controllers.clear();
 		this.controllerContexts.clear();
-		this.restorePiAgentDir();
+		this.restoreAgentDirEnv();
 	}
 
 	registerBrowser(ws: WebSocket): void {
@@ -139,19 +144,20 @@ export class NodeService {
 		}
 	}
 
-	private applyPiAgentDir(): void {
-		this.previousPiAgentDir = process.env[PI_AGENT_DIR_ENV];
-		if (this.config.piAgentDir) {
-			process.env[PI_AGENT_DIR_ENV] = this.config.piAgentDir;
+	private applyAgentDirEnv(): void {
+		this.previousAgentDir = process.env[AGENT_DIR_ENV];
+		const primaryHarnessAgentDir = this.harnesses[0]?.agentDir;
+		if (primaryHarnessAgentDir) {
+			process.env[AGENT_DIR_ENV] = primaryHarnessAgentDir;
 		}
 	}
 
-	private restorePiAgentDir(): void {
-		if (this.previousPiAgentDir === undefined) {
-			delete process.env[PI_AGENT_DIR_ENV];
+	private restoreAgentDirEnv(): void {
+		if (this.previousAgentDir === undefined) {
+			delete process.env[AGENT_DIR_ENV];
 			return;
 		}
-		process.env[PI_AGENT_DIR_ENV] = this.previousPiAgentDir;
+		process.env[AGENT_DIR_ENV] = this.previousAgentDir;
 	}
 
 	private touchLocalDevice(broadcast = false): void {
@@ -237,8 +243,22 @@ export class NodeService {
 		return {
 			cwd: session.cwd,
 			projectName: session.projectName || projectNameFromCwd(session.cwd),
+			harness: session.harness,
 			createdAt: session.createdAt || Date.now(),
 		};
+	}
+
+	private harnessProfileForSession(session: SessionRecord): SessionHarnessProfile {
+		const byFile = session.sessionFile
+			? this.harnesses.find((harness) => session.sessionFile?.startsWith(`${harness.sessionRoot}/`))
+			: undefined;
+		if (byFile) return byFile;
+		const byId = this.harnesses.find((harness) => harness.id === session.harness.id);
+		return byId ?? this.harnesses[0]!;
+	}
+
+	private sessionHarnessLabel(session: Pick<SessionRecord, "harness">): string {
+		return session.harness.label;
 	}
 
 	private controllerForSession(sessionInstanceId: string, sessionFile: string): AttachedSessionController | undefined {
@@ -298,6 +318,7 @@ export class NodeService {
 			sessionInstanceId,
 			agentRuntimeId: overlay.agentRuntimeId,
 			deviceId: this.config.deviceId,
+			harness: context.harness,
 			cwd: context.cwd,
 			projectName: context.projectName,
 			sessionId: overlay.sessionId ?? existing?.sessionId ?? "",
@@ -330,7 +351,7 @@ export class NodeService {
 			lastEventAt: overlay.lastEventAt || now,
 			status: "attached",
 			source: "rpc",
-			lastPreview: existing?.lastPreview ?? "New pi session created through /new.",
+			lastPreview: existing?.lastPreview ?? `New ${context.harness.label} session created through /new.`,
 			warnings: overlay.warnings,
 		};
 		this.publishSessionSnapshot(session, this.state.timelines[sessionInstanceId] ?? []);
@@ -340,24 +361,42 @@ export class NodeService {
 		if (this.syncInFlight || this.destroyed) return;
 		this.syncInFlight = true;
 		try {
-			const infos = await SessionManager.listAll();
+			const discovered = (
+				await Promise.all(
+					this.harnesses.map(async (harness) => {
+						const sessions = await listHarnessSessions(harness);
+						return Promise.all(
+							sessions.map(async ({ harness: sessionHarness, info }) => {
+								const sessionInstanceId = sessionInstanceIdForFile(this.config.deviceId, info.path);
+								const controller = this.controllerForSession(sessionInstanceId, info.path);
+								const overlay = controller?.getOverlay();
+								const gitBranch = await this.gitBranchForCwd(info.cwd);
+								return {
+									harness: sessionHarness,
+									info,
+									sessionInstanceId,
+									controller,
+									overlay,
+									gitBranch,
+								};
+							}),
+						);
+					}),
+				)
+			).flat();
 			const snapshots = await Promise.all(
-				infos.map(async (info) => {
-					const sessionInstanceId = sessionInstanceIdForFile(this.config.deviceId, info.path);
-					const controller = this.controllerForSession(sessionInstanceId, info.path);
-					const overlay = controller?.getOverlay();
-					const gitBranch = await this.gitBranchForCwd(info.cwd);
-					return {
-						info,
-						sessionInstanceId,
-						controller,
+				discovered.map(async ({ harness, info, sessionInstanceId, controller, overlay, gitBranch }) => ({
+					harness,
+					info,
+					sessionInstanceId,
+					controller,
+					overlay,
+					snapshot: await openSessionSnapshot(this.config.deviceId, info, {
+						harness,
 						overlay,
-						snapshot: openSessionSnapshot(this.config.deviceId, info, {
-							overlay,
-							gitBranch,
-						}),
-					};
-				}),
+						gitBranch,
+					}),
+				})),
 			);
 			const seen = new Set<string>();
 
@@ -503,14 +542,24 @@ export class NodeService {
 				error: "Session file is unavailable for attachment.",
 			};
 		}
+		if (!existsSync(session.cwd)) {
+			return {
+				requestId: crypto.randomUUID(),
+				sessionInstanceId,
+				success: false,
+				transport: "rpc",
+				error: `Session working directory is unavailable: ${session.cwd}`,
+			};
+		}
+		const harness = this.harnessProfileForSession(session);
 		try {
 			const route = { sessionInstanceId };
 			const controller = await this.createSessionController({
 				sessionFile: session.sessionFile,
 				cwd: session.cwd,
-				agentDir: this.config.piAgentDir,
+				agentDir: harness.agentDir,
 				loadExtensions: this.config.rpcLoadExtensions ?? true,
-				piCommand: this.config.piCommand,
+				agentCommand: harness.agentCommand,
 				onEvent: (event) => this.publishSessionEvent(route.sessionInstanceId, event),
 				onState: () => this.updateAttachedSessionState(route.sessionInstanceId),
 			});
@@ -524,7 +573,7 @@ export class NodeService {
 				ts: Date.now(),
 				noteType: "status",
 				level: "info",
-				text: "Session attached through pi RPC mode.",
+				text: `Session attached through ${this.sessionHarnessLabel(session)} RPC mode.`,
 			});
 			return {
 				requestId: crypto.randomUUID(),
@@ -572,7 +621,7 @@ export class NodeService {
 		const parsedNativeCommand = parseNativePiCommand(text);
 		if (parsedNativeCommand?.kind === "unsupported") {
 			throw new BadRequestError(
-				`/${parsedNativeCommand.command} is an interactive pi TUI command and is not supported by the browser RPC surface. Use the terminal for that command.`,
+				`/${parsedNativeCommand.command} is an interactive terminal command and is not supported by the browser RPC surface. Use the terminal for that command.`,
 			);
 		}
 		if (session.controlState !== "attached" || !session.capabilities.promptControl) {
@@ -621,7 +670,7 @@ export class NodeService {
 					ts: Date.now(),
 					noteType: "status",
 					level: "info",
-					text: `/${parsedNativeCommand.command} moved control to this pi session.`,
+					text: `/${parsedNativeCommand.command} moved control to this ${this.sessionHarnessLabel(session)} session.`,
 				});
 			}
 		}

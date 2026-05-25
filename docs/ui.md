@@ -2,6 +2,8 @@
 
 The UI is mobile-first, dark by default, and built around a single node. The mobile experience is review-first: the chat timeline gets the screen, while prompting appears only when the user explicitly opens the bottom command sheet.
 
+In-product wording should stay mostly runtime-neutral (`agent`, `session`, `RPC`, `command`). Harness names such as `OMP` and `pi` should appear as explicit metadata in the session list, selected-session chrome, status bar, and attach/prompt safety copy.
+
 ## Primary surfaces
 
 - session drawer / desktop sidebar of project tabs
@@ -16,8 +18,10 @@ The UI is mobile-first, dark by default, and built around a single node. The mob
 Rules:
 
 - use project name as the main label
-- show exactly one tab per project cwd
-- choose the most recently created non-archived session for that project tab
+- show exactly one tab per project cwd and harness
+- choose the most recently created non-archived session for that project+harness tab
+
+- show the harness label on each tab so duplicated project names remain distinguishable
 - hide archived sessions from the tab list entirely
 - trim long names
 - active tabs are purple
@@ -48,14 +52,14 @@ Rules:
 - expose a separate node-actions sheet for device-level actions so restart is reachable from a phone without terminal access
 - keep the send action reachable in the sheet, including on short mobile viewports
 - support prompt send with `Normal`, `Steer`, and `Follow-up`
-- expose helpers for stop, model switch, thinking-level switch, native pi slash commands, prompt-template / extension slash commands, and skills inside the prompt sheet
-- native command choices should include supported RPC-backed pi commands such as `/new`, `/compact`, `/name`, `/session`, `/fork`, `/clone`, `/export`, and `/abort`
-- drafts that start with a supported native command should execute the mapped pi RPC command instead of being sent as normal prompt text
+- expose helpers for stop, model switch, thinking-level switch, native agent slash commands, prompt-template / extension slash commands, and skills inside the prompt sheet
+- native command choices should include supported RPC-backed agent commands such as `/new`, `/compact`, `/name`, `/session`, `/fork`, `/clone`, `/export`, and `/abort`
+- drafts that start with a supported native command should execute the mapped agent RPC command instead of being sent as normal prompt text
 - unsupported interactive TUI commands such as `/resume`, `/tree`, `/settings`, `/hotkeys`, and `/share` should fail with clear copy instead of silently prompting the model
 - failed prompt, stop, detach, or model-switch actions in the prompt sheet must keep the current draft intact and show the error inline instead of silently clearing the composer
 - model choices should be sourced from `settings.json` model preferences (`enabledModels`, or the configured default model when no scoped list exists)
-- model choices exposed by the current pi RPC runtime should be reconciled against the settings list; settings entries that are unavailable at runtime must remain visible but not selectable
-- thinking-level choices should follow pi's own availability rules for the current model, including x-high only when the model explicitly supports it
+- model choices exposed by the current agent RPC runtime should be reconciled against the settings list; settings entries that are unavailable at runtime must remain visible but not selectable
+- thinking-level choices should follow the runtime's own availability rules for the current model, including x-high only when the model explicitly supports it
 - model switching should open a dedicated large-selection surface instead of a cramped inline helper list; on mobile this should expand to a full-screen picker with large touch targets and clear unavailable reasons
 - slash commands and skills should use the same full-screen picker pattern as model and thinking selection instead of inline dropdown blocks
 - make read-only vs attached state obvious before sending
@@ -65,7 +69,7 @@ Rules:
 Rules:
 
 - read-only sessions use an `Attach to prompt` bottom action rather than an editable prompt box
-- attaching requires an explicit confirmation sheet that explains pi RPC control and takeover risk
+- attaching requires an explicit confirmation sheet that explains the selected harness RPC control path and takeover risk
 - attached sessions can open the prompt sheet directly
 - busy sessions expose `Stop` and default prompt mode toward `Steer`
 
@@ -75,7 +79,7 @@ Rules:
 
 - low-profile, dense, smaller text
 - render as a single compact line, not stacked multi-line rows
-- show useful `pi`-style session details such as cwd, branch, token totals, context usage, model, thinking level, queue counts, and control state
+- show useful session details such as cwd, branch, harness, token totals, context usage, model, thinking level, queue counts, and control state
 - thinking level should remain visible in the compact status line so the current reasoning depth is obvious after switching
 - the status line may truncate visually, but it must not create page-level horizontal scrolling
 

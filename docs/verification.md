@@ -23,22 +23,24 @@ Cover:
 
 - protocol fixtures
 - shared browser reducer behavior
-- project-tab selection and ordering helpers
+- project-tab selection and ordering helpers, including per-project+harness grouping
 - label trimming helpers
-
 - browser connection / websocket reconnect behavior
+- config parsing for neutral `agent*` fields plus legacy `pi*` aliases
+- model helper sourcing through the OMP `Settings` API and harness metadata projection
+
 ### Integration
 
 Cover with real node-server HTTP requests:
 
-- session discovery from seeded session files
-- project-tab list/bootstrap projection
+- session discovery from seeded OMP + legacy `pi` session files
+- project-tab list/bootstrap projection, including duplicated cwd entries when harnesses differ
 - websocket bootstrap parity with HTTP bootstrap projection
 - session detail fetch
 - API error mapping for not-found vs conflict cases
 - restart capability exposure and confirmed restart request handling when a fake lifecycle is injected
 - attach / detach
-- native pi command dispatch through the prompt route (`/compact` at minimum, `/new` when session switching is in scope)
+- native agent command dispatch through the prompt route (`/compact` at minimum, `/new` when session switching is in scope)
 - prompt send
 - model switching with settings-driven model sources
 - thinking-level switching through the dedicated session route
@@ -49,12 +51,12 @@ Cover with real node-server HTTP requests:
 
 Cover on a phone-sized viewport:
 
-- session drawer and one-tab-per-project behavior
-- attach flow
-- native pi command helper visibility and insertion
+- session drawer and one-tab-per-project+harness behavior, with visible harness labels
+- attach flow, including harness-specific confirmation copy
+- native agent command helper visibility and insertion
 - slash command insertion through the full-screen helper picker
 - skill insertion through the full-screen helper picker
-- model switch, including settings-driven sourcing from `pi` settings and unavailable-entry rendering when applicable
+- model switch, including settings-driven sourcing from OMP settings and unavailable-entry rendering when applicable
 - thinking-level switch through the full-screen picker, including x-high visibility only when the current model supports it
 - collapsed prompt trigger and prompt bottom sheet
 - explicit attach confirmation before prompting from read-only sessions

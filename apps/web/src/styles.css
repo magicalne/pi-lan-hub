@@ -281,6 +281,23 @@ textarea:focus {
 	min-width: 0;
 }
 
+.session-tab-top {
+	justify-content: space-between;
+	align-items: flex-start;
+}
+
+.session-tab-indicators {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.session-tab-harness {
+	padding: 4px 8px;
+	font-size: 0.64rem;
+}
+
 .session-tab-title {
 	font-weight: 760;
 	font-size: 0.94rem;

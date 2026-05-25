@@ -1,4 +1,4 @@
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { NormalizedSessionEvent } from "@pi-lan-hub/protocol";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,11 +17,18 @@ afterEach(async () => {
 
 async function createFakePiCommand(dir: string) {
 	const fakePi = join(dir, "fake-pi");
-	const fakePiTs = join(dir, "fake-pi.ts");
-	await writeFile(fakePi, `#!/usr/bin/env bash\nexec bun ${JSON.stringify(fakePiTs)} "$@"\n`, "utf8");
+	const fakePiScript = join(dir, "fake-pi.mjs");
+	await symlink(process.execPath, join(dir, "node"));
+	await writeFile(
+		fakePi,
+		`#!/usr/bin/env node
+import ${JSON.stringify(fakePiScript)};
+`,
+		"utf8",
+	);
 	await chmod(fakePi, 0o755);
 	await writeFile(
-		fakePiTs,
+		fakePiScript,
 		`
 import { StringDecoder } from "node:string_decoder";
 let buffer = "";
@@ -85,80 +92,90 @@ describe("pi RPC controller subprocess integration", () => {
 		const dir = await makeTempDir("pi-lan-rpc-controller-");
 		cleanup.push(() => removeTempDir(dir));
 		const piCommand = await createFakePiCommand(dir);
-		await writeFile(
-			join(dir, "settings.json"),
-			`${JSON.stringify(
-				{
-					enabledModels: ["openai/gpt-5.4", "deepseek/deepseek-v4-pro"],
-					defaultProvider: "openai",
-					defaultModel: "gpt-5.4",
-				},
-				null,
-				2,
-			)}\n`,
-			"utf8",
-		);
-		const events: NormalizedSessionEvent[] = [];
-		const overlays: SessionControllerOverlay[] = [];
-		const controller = await createRpcSessionController({
-			sessionFile: "/tmp/session.jsonl",
-			cwd: dir,
-			agentDir: dir,
-			piCommand,
-			loadExtensions: true,
-			onEvent: (event) => events.push(event),
-			onState: (overlay) => overlays.push(overlay),
-		});
-		cleanup.push(() => controller.dispose());
+		const previousPath = process.env.PATH;
+		process.env.PATH = "/usr/bin:/bin";
+		try {
+			await writeFile(
+				join(dir, "config.yml"),
+				`${JSON.stringify(
+					{
+						enabledModels: ["openai/gpt-5.4", "deepseek/deepseek-v4-pro"],
+						modelRoles: { default: "openai/gpt-5.4" },
+					},
+					null,
+					2,
+				)}\n`,
+				"utf8",
+			);
+			const events: NormalizedSessionEvent[] = [];
+			const overlays: SessionControllerOverlay[] = [];
+			const controller = await createRpcSessionController({
+				sessionFile: "/tmp/session.jsonl",
+				cwd: dir,
+				agentDir: dir,
+				agentCommand: piCommand,
+				loadExtensions: true,
+				onEvent: (event) => events.push(event),
+				onState: (overlay) => overlays.push(overlay),
+			});
+			cleanup.push(() => controller.dispose());
 
-		expect(controller.getOverlay()).toMatchObject({
-			agentRuntimeId: "rpc::/tmp/session.jsonl",
-			sessionFile: "/tmp/session.jsonl",
-			model: "anthropic/claude-sonnet-4-5",
-			thinkingLevel: "medium",
-			queueStateSource: "authoritative",
-		});
-		expect(controller.getOverlay().metrics.contextWindow).toBe(200000);
+			expect(controller.getOverlay()).toMatchObject({
+				agentRuntimeId: "rpc::/tmp/session.jsonl",
+				sessionFile: "/tmp/session.jsonl",
+				model: "anthropic/claude-sonnet-4-5",
+				thinkingLevel: "medium",
+				queueStateSource: "authoritative",
+			});
+			expect(controller.getOverlay().metrics.contextWindow).toBe(200000);
 
-		const helpers = await controller.getHelpers();
-		expect(helpers.models).toEqual([
-			expect.objectContaining({
-				provider: "openai",
-				modelId: "gpt-5.4",
-				label: "GPT-5.4",
-				selected: false,
-				selectable: true,
-				settingsRef: "openai/gpt-5.4",
-			}),
-			expect.objectContaining({
-				provider: "deepseek",
-				modelId: "deepseek-v4-pro",
-				selectable: false,
-				settingsRef: "deepseek/deepseek-v4-pro",
-				unavailableReason: "Listed in settings.json but not found in the current pi model registry.",
-			}),
-		]);
-		expect(helpers.thinkingLevels).toEqual(["off", "minimal", "low", "medium", "high"]);
-		expect(helpers.nativeCommands.map((command) => command.insertText)).toContain("/new ");
-		expect(helpers.nativeCommands.map((command) => command.insertText)).toContain("/compact ");
-		expect(helpers.slashCommands.map((command) => command.insertText)).toEqual(["/review ", "/ask-user "]);
-		expect(helpers.skills[0]?.insertText).toBe("/skill:browser-tools ");
-		await expect(controller.setThinkingLevel("high")).resolves.toMatchObject({ success: true });
-		await waitFor(() => controller.getOverlay().thinkingLevel === "high");
+			const helpers = await controller.getHelpers();
+			expect(helpers.models).toEqual([
+				expect.objectContaining({
+					provider: "openai",
+					modelId: "gpt-5.4",
+					label: "GPT-5.4",
+					selected: false,
+					selectable: true,
+					settingsRef: "openai/gpt-5.4",
+				}),
+				expect.objectContaining({
+					provider: "deepseek",
+					modelId: "deepseek-v4-pro",
+					selectable: false,
+					settingsRef: "deepseek/deepseek-v4-pro",
+					unavailableReason: "Listed in settings.json but not found in the current runtime model registry.",
+				}),
+			]);
+			expect(helpers.thinkingLevels).toEqual(["off", "minimal", "low", "medium", "high"]);
+			expect(helpers.nativeCommands.map((command) => command.insertText)).toContain("/new ");
+			expect(helpers.nativeCommands.map((command) => command.insertText)).toContain("/compact ");
+			expect(helpers.slashCommands.map((command) => command.insertText)).toEqual(["/review ", "/ask-user "]);
+			expect(helpers.skills[0]?.insertText).toBe("/skill:browser-tools ");
 
-		await expect(controller.setModel("openai", "gpt-5.4")).resolves.toMatchObject({ success: true });
-		await waitFor(() => controller.getOverlay().model === "openai/gpt-5.4");
-		const openAiHelpers = await controller.getHelpers();
-		expect(openAiHelpers.thinkingLevels).toContain("xhigh");
-		await expect(controller.runNativeCommand("compact", "Focus on code changes")).resolves.toMatchObject({
-			success: true,
-		});
-		await waitFor(() => events.some((event) => event.kind === "note" && event.text?.includes("Compaction completed")));
-		await expect(controller.runNativeCommand("new", "")).resolves.toMatchObject({ success: true });
-		await waitFor(() => controller.getOverlay().sessionFile === "/tmp/new-session.jsonl");
-		await expect(controller.prompt("normal", "continue")).resolves.toMatchObject({ success: true });
-		await waitFor(() => events.some((event) => event.kind === "message.delta" && event.text?.includes("RPC reply")));
-		await expect(controller.abort()).resolves.toMatchObject({ success: true });
-		expect(overlays.length).toBeGreaterThan(0);
+			await expect(controller.setThinkingLevel("high")).resolves.toMatchObject({ success: true });
+			await waitFor(() => controller.getOverlay().thinkingLevel === "high");
+
+			await expect(controller.setModel("openai", "gpt-5.4")).resolves.toMatchObject({ success: true });
+			await waitFor(() => controller.getOverlay().model === "openai/gpt-5.4");
+			const openAiHelpers = await controller.getHelpers();
+			expect(openAiHelpers.thinkingLevels).toContain("xhigh");
+
+			await expect(controller.runNativeCommand("compact", "Focus on code changes")).resolves.toMatchObject({
+				success: true,
+			});
+			await waitFor(() =>
+				events.some((event) => event.kind === "note" && event.text?.includes("Compaction completed")),
+			);
+
+			await expect(controller.runNativeCommand("new", "")).resolves.toMatchObject({ success: true });
+			await waitFor(() => controller.getOverlay().sessionFile === "/tmp/new-session.jsonl");
+			await expect(controller.prompt("normal", "continue")).resolves.toMatchObject({ success: true });
+			await waitFor(() => events.some((event) => event.kind === "message.delta" && event.text?.includes("RPC reply")));
+			await expect(controller.abort()).resolves.toMatchObject({ success: true });
+			expect(overlays.length).toBeGreaterThan(0);
+		} finally {
+			process.env.PATH = previousPath;
+		}
 	});
 });

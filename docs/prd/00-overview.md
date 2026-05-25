@@ -2,7 +2,7 @@
 
 ## Why this exists
 
-`pi-lan-hub`'s web UI is the **primary remote control surface** for local `pi`
+`pi-lan-hub`'s web UI is the **primary remote control surface** for local agent
 coding-agent sessions. Today most "vibing" happens away from the desk: phone in
 hand on a sofa, walking around, or in a meeting between code pushes.
 
@@ -10,7 +10,7 @@ The current UI works on desktop but still **feels like a desktop layout
 shrunken down**:
 
 - The header is busy and steals vertical space that the chat needs.
-- Message cards look identical regardless of role; "you vs pi" doesn't pop.
+- Message cards look identical regardless of role; "you vs the agent" doesn't pop.
 - The status bar is dense but glance-unfriendly — a single mid-dotted run of
   numbers.
 - The bottom composer trigger looks like a primary CTA button rather than the
@@ -21,16 +21,16 @@ shrunken down**:
 Claude Code's mobile experience is the reference: **chat-first**, generous
 breathing room for the timeline, a low-profile composer pill at the bottom, and
 glanceable session state. We are not cloning it — we are matching its
-ergonomics for `pi`'s read-first / attach-on-demand model.
+ergonomics for the runtime-neutral read-first / attach-on-demand model.
 
 ## Outcome
 
 After this overhaul a phone user can:
 
 1. Open the app and immediately see the most recent project's chat.
-2. Glance at status (project, branch, control state, model, context %) in one
+2. Glance at status (project, harness, branch, control state, model, context %) in one
    visual sweep — without parsing a long line of `· · ·` separators.
-3. Switch projects in two thumb taps via a left drawer.
+3. Switch project+harness tabs in two thumb taps via a left drawer.
 4. Tell at a glance which messages are theirs vs the agent's vs a tool call.
 5. Compose, steer, or attach using a single bottom pill that expands into a
    reachable sheet.
@@ -47,7 +47,7 @@ In-scope (this PRD batch):
 - Session drawer (PRD 02)
 - Chat timeline & message cards (PRD 03)
 - Bottom dock + status bar (PRD 04)
-- Prompt sheet & helper panels, including supported native pi command dispatch through the existing prompt route (PRD 05)
+- Prompt sheet & helper panels, including supported native agent command dispatch through the existing prompt route (PRD 05)
 - Attach/takeover safety & read-only states (PRD 06)
 
 Out of scope:
@@ -55,7 +55,7 @@ Out of scope:
 - Cross-Mac aggregation or hub features (architecturally out per `PLAN.md`).
 - Terminal mirroring.
 - Auth/token flows.
-- New backend endpoints. Native pi command support must reuse the existing prompt route and pi RPC subprocess control path.
+- New backend endpoints. Native agent command support must reuse the existing prompt route and agent RPC subprocess control path.
 
 ## Design principles
 
@@ -80,13 +80,13 @@ Mobile portrait (≤ 640px)
 │ ~/code/api-server                │
 ├──────────────────────────────────┤
 │                                  │
-│   ● pi   "Looking at auth.ts…"   │
+│   ● agent  "Looking at auth.ts…" │
 │                                  │
-│            you  "fix the bug" ▷ │  ← user bubble right-aligned
+│            you  "fix the bug" ▷  │  ← user bubble right-aligned
 │                                  │
-│   ▣ tool  shell · 230ms          │
+│   ▣ tool   shell · 230ms         │
 │                                  │
-│   ● pi   "Patched 3 lines"       │  ← chat-history (main surface)
+│   ● agent  "Patched 3 lines"     │  ← chat-history (main surface)
 │                                  │
 │                                  │
 ├──────────────────────────────────┤
@@ -103,8 +103,8 @@ Compose sheet (mobile)
 │ Attached · New prompt         ×  │
 │ [ Normal | Steer | Follow-up ]   │
 │ ┌──────────────────────────────┐ │
-│ │ Ask pi to inspect, refactor… │ │
-│ │                              │ │
+│ │ Ask agent to inspect,        │ │
+│ │ refactor, or continue…       │ │
 │ └──────────────────────────────┘ │
 │  / Commands   Skills   gpt-5.4   │
 │  Detach                Send ↑    │

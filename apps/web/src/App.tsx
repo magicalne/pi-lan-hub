@@ -2,6 +2,7 @@ import type { CommandResultPayload, PromptMode, SessionHelpers, ThinkingLevel } 
 import {
 	abbreviatePath,
 	capabilitiesToLabels,
+	isArchivedSession,
 	selectSessionTabs,
 	sessionPrimaryStatus,
 	truncateLabel,
@@ -40,11 +41,26 @@ export function App() {
 	const [newMessageCount, setNewMessageCount] = useState(0);
 
 	const sessions = useMemo(() => selectSessionTabs(state.sessions), [state.sessions]);
+	const visibleProjectCount = useMemo(() => {
+		const projectKeys = new Set(
+			state.sessions
+				.filter((session) => !isArchivedSession(session))
+				.map((session) => session.cwd || session.projectName),
+		);
+		return projectKeys.size;
+	}, [state.sessions]);
 	const visibleSessions = useMemo(() => {
 		const query = sessionFilter.trim().toLowerCase();
 		if (!query) return sessions;
 		return sessions.filter((session) => {
-			return [session.projectName, session.cwd, session.sessionName, session.model]
+			return [
+				session.projectName,
+				session.cwd,
+				session.sessionName,
+				session.model,
+				session.harness.id,
+				session.harness.label,
+			]
 				.filter(Boolean)
 				.some((value) => value?.toLowerCase().includes(query));
 		});
@@ -67,7 +83,7 @@ export function App() {
 				requiresAttach: selectedSession.controlState !== "attached",
 			})
 		: { models: [], thinkingLevels: [], nativeCommands: [], slashCommands: [], skills: [], requiresAttach: true };
-	const deviceLabel = state.devices[0]?.label ?? state.devices[0]?.hostname ?? "pi node";
+	const deviceLabel = state.devices[0]?.label ?? state.devices[0]?.hostname ?? "agent node";
 	const selectedSessionKey = selectedSession?.sessionInstanceId ?? null;
 	const selectedSessionControlState = selectedSession?.controlState ?? "read-only";
 	const selectedSessionModel = selectedSession?.model ?? "";
@@ -370,7 +386,7 @@ export function App() {
 	if (!selectedSession) {
 		const emptyMessage = state.sessions.length
 			? "No visible project tabs. Archived sessions are hidden from the drawer."
-			: "No sessions found in the local pi session folder.";
+			: "No sessions found in the local harness session folders.";
 		return (
 			<div className="app-shell empty-shell">
 				<header className="app-header">
@@ -412,7 +428,8 @@ export function App() {
 						<div className="app-kicker">π node · {deviceLabel}</div>
 						<h1>{truncateLabel(selectedSession.projectName, 26)}</h1>
 						<div className="header-meta">
-							{sessions.length} projects · {truncateLabel(selectedSession.sessionName ?? "session", 24)}
+							{visibleProjectCount} projects · {selectedSession.harness.label} ·{" "}
+							{truncateLabel(selectedSession.sessionName ?? "session", 24)}
 						</div>
 					</div>
 				</div>
@@ -439,7 +456,7 @@ export function App() {
 					<div className="drawer-head">
 						<div>
 							<div className="sidebar-title">Sessions</div>
-							<div className="sidebar-subtitle">One non-archived tab per project cwd.</div>
+							<div className="sidebar-subtitle">One non-archived tab per project and harness.</div>
 						</div>
 						<button
 							type="button"
@@ -451,11 +468,11 @@ export function App() {
 						</button>
 					</div>
 					<label className="session-search">
-						<span className="sr-only">Search projects</span>
+						<span className="sr-only">Search sessions</span>
 						<input
 							value={sessionFilter}
 							onChange={(event) => setSessionFilter(event.target.value)}
-							placeholder="Search projects..."
+							placeholder="Search sessions or harnesses..."
 							data-testid="session-search"
 						/>
 					</label>
@@ -493,7 +510,9 @@ export function App() {
 								<h2>{selectedSession.sessionName ?? selectedSession.projectName}</h2>
 								<span className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
 							</div>
-							<div className="conversation-subtitle">{abbreviatePath(selectedSession.cwd, 4)}</div>
+							<div className="conversation-subtitle">
+								{selectedSession.harness.label} · {abbreviatePath(selectedSession.cwd, 4)}
+							</div>
 							<div className="badge-row">
 								{badges.map((badge) => (
 									<span key={badge} className="badge">
@@ -523,7 +542,7 @@ export function App() {
 								<div className="empty-state-title">No messages yet.</div>
 								<div className="empty-state-hint">
 									{selectedSession.controlState === "attached"
-										? "Use + New prompt to get pi working."
+										? "Use + New prompt to get the agent working."
 										: "Attach to send your first prompt."}
 								</div>
 							</div>
@@ -638,7 +657,7 @@ export function App() {
 						<div className="sheet-handle" aria-hidden="true" />
 						<div className="sheet-head">
 							<div>
-								<div className="sheet-kicker">Read-only session</div>
+								<div className="sheet-kicker">{selectedSession.harness.label} · Read-only session</div>
 								<h2>Attach to this session?</h2>
 							</div>
 							<button
@@ -652,8 +671,8 @@ export function App() {
 						</div>
 						<div className="attach-copy">
 							<p>
-								This node will attach by spawning pi in RPC mode for the saved session. You can review history without
-								attaching, but prompts require explicit control.
+								This node will attach by spawning {selectedSession.harness.label} in RPC mode for the saved session. You
+								can review history without attaching, but prompts require explicit control.
 							</p>
 							<p>
 								If another controller is active, attaching may affect the live workflow. Confirm before sending prompts.

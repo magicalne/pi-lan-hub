@@ -30,13 +30,14 @@ works but has rough edges on mobile:
 5. **Model chip** shows the current model label and a subtle ⏷ chevron.
 6. **Stop in sheet** stays visible when the session is busy; remains
    `helper-chip danger` style.
-7. **Native pi commands** (`/new`, `/compact`, `/name`, `/session`, `/clone`,
+7. **Native agent commands** (`/new`, `/compact`, `/name`, `/session`, `/clone`,
    `/fork`, `/export`, `/abort`) appear in the command helper before
    prompt-template / extension commands. Selecting one inserts slash text, but
    sending a draft that starts with a supported native command dispatches the
-   matching pi RPC command instead of treating it as an LLM prompt.
+   matching agent RPC command instead of treating it as an LLM prompt.
 8. **Slash + Skill stacking**: inserting one keeps existing trigger order
    `/<cmd> /skill:<skill>` (verified by existing e2e test).
+9. **Harness cue stays visible**: the sheet header and safety copy name the selected harness (`OMP`, `pi`, etc.) so the user always knows which runtime will receive the prompt.
 
 ## Non-goals
 
@@ -55,20 +56,20 @@ works but has rough edges on mobile:
 │ Attached            Detach   ×   │  ← head row; Detach as text link
 │ New prompt                       │
 │ ┌──────────────────────────────┐ │
-│ │ Pi RPC mode — Stop or steer  │ │
-│ │ a busy loop before takeover. │ │
+│ │ Agent RPC mode — stop or     │ │
+│ │ steer a busy loop first.     │ │
 │ └──────────────────────────────┘ │
 │ ┌─────────┬───────┬────────────┐ │
 │ │ Normal  │ Steer │ Follow-up  │ │  ← segmented
 │ └─────────┴───────┴────────────┘ │
 │ Normal starts a new prompt…      │
 │ ┌──────────────────────────────┐ │
-│ │ Ask pi to inspect, refactor… │ │
-│ │                              │ │
+│ │ Ask agent to inspect,        │ │
+│ │ refactor, or continue…       │ │
 │ │                              │ │
 │ └──────────────────────────────┘ │
 │ /Commands  Skills  gpt-5.4 ⏷    │  ← helper chips
-│ /new  /compact [instructions]    │  ← native pi commands in command panel
+│ /new  /compact [instructions]    │  ← native agent commands in command panel
 │ /review  /skill:browser-tools    │
 │ (helper panel slides up here,    │
 │  scrolls inside)                 │
@@ -87,7 +88,7 @@ works but has rough edges on mobile:
 - Helper panels:
   - keep `data-testid="slash-helper-list"`, `data-testid="skill-helper-list"`,
     `data-testid="model-helper-list"`.
-  - command helper renders a "Pi native commands" section first when the
+  - command helper renders an "Agent native commands" section first when the
     attached RPC runtime exposes native command dispatch.
   - native command options insert their slash form into the textarea, but the
     node parses drafts that start with those commands and calls RPC commands
@@ -106,9 +107,9 @@ works but has rough edges on mobile:
   passes (Send remains reachable in the initial sheet view at 390×700).
 - Command helper shows native `/new` and `/compact` entries above prompt
   templates / extension commands.
-- Sending `/compact [instructions]` while attached calls pi RPC `compact`
+- Sending `/compact [instructions]` while attached calls agent RPC `compact`
   rather than the normal `prompt` command.
-- Sending `/new` while attached calls pi RPC `new_session`; the visible project
+- Sending `/new` while attached calls agent RPC `new_session`; the visible project
   tab moves to the newly-created attached session immediately, even when the
   empty session has not appeared in the filesystem listing yet.
 - After clicking `/review` and `browser-tools`, the textarea value

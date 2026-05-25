@@ -48,7 +48,7 @@ export function ThinkingSelectorDialog({
 			closeLabel="Close thinking selector"
 			kicker="Thinking level"
 			title="Reasoning depth"
-			description="Uses the same pi thinking-level rules as the coding agent, including model-specific support and x-high availability."
+			description="Uses the same runtime thinking-level rules as the coding agent, including model-specific support and x-high availability."
 			query={query}
 			onQueryChange={setQuery}
 			searchPlaceholder="Search thinking levels..."

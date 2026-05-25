@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const APP_NAME = "pi-lan-hub";
 
-export const NodeConfigSchema = z.object({
+const NodeConfigInputSchema = z.object({
 	deviceId: z.string(),
 	host: z.string().default("0.0.0.0"),
 	port: z.number().int().positive().default(8347),
@@ -13,6 +13,8 @@ export const NodeConfigSchema = z.object({
 	allowPrivateOnly: z.boolean().default(true),
 	dataDir: z.string(),
 	webDistDir: z.string().optional(),
+	agentDir: z.string().optional(),
+	agentCommand: z.string().optional(),
 	piAgentDir: z.string().optional(),
 	piCommand: z.string().optional(),
 	rpcLoadExtensions: z.boolean().optional(),
@@ -20,6 +22,14 @@ export const NodeConfigSchema = z.object({
 	tmuxSocketName: z.string().optional(),
 	terminalHistoryLines: z.number().int().positive().default(2000),
 });
+
+export const NodeConfigSchema = NodeConfigInputSchema.transform(
+	({ agentDir, agentCommand, piAgentDir, piCommand, ...rest }) => ({
+		...rest,
+		agentDir: agentDir ?? piAgentDir,
+		agentCommand: agentCommand ?? piCommand ?? "omp",
+	}),
+);
 export type NodeConfig = z.infer<typeof NodeConfigSchema>;
 
 export function defaultDataDir(): string {

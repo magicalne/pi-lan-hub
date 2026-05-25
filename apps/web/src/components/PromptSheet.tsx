@@ -62,8 +62,8 @@ export function PromptSheet({
 	const commandSections = useMemo(
 		() => [
 			{
-				title: "Pi native commands",
-				emptyMessage: "No native pi commands are available right now.",
+				title: "Agent native commands",
+				emptyMessage: "No native agent commands are available right now.",
 				items: helpers.nativeCommands.map((helper) => ({
 					key: `native:${helper.name}`,
 					title: `/${helper.name}`,
@@ -168,7 +168,9 @@ export function PromptSheet({
 				<div className="sheet-handle" aria-hidden="true" />
 				<div className="sheet-head">
 					<div>
-						<div className="sheet-kicker">{session.controlState === "attached" ? "Attached" : "Read-only"}</div>
+						<div className="sheet-kicker">
+							{session.harness.label} · {session.controlState === "attached" ? "Attached" : "Read-only"}
+						</div>
 						<h2>{session.isStreaming ? "Steer agent" : "New prompt"}</h2>
 					</div>
 					<div className="sheet-head-actions">
@@ -190,8 +192,8 @@ export function PromptSheet({
 				<div className="safety-card">
 					<span className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
 					<span>
-						Prompts are sent through pi RPC mode, matching the terminal agent control path. Stop or steer a busy loop
-						before taking over.
+						Prompts are sent through {session.harness.label} RPC mode, matching the terminal control path. Stop or steer
+						a busy loop before taking over.
 					</span>
 				</div>
 
@@ -220,7 +222,7 @@ export function PromptSheet({
 					ref={textareaRef}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
-					placeholder="Ask pi to inspect, refactor, verify, or continue..."
+					placeholder="Ask agent to inspect, refactor, verify, or continue..."
 					data-testid="composer-input"
 				/>
 
@@ -295,7 +297,7 @@ export function PromptSheet({
 					closeLabel="Close commands selector"
 					kicker="Command helpers"
 					title="Slash commands"
-					description="Browse native pi commands, prompt templates, and extension commands with the same full-screen picker style as model selection."
+					description="Browse native agent commands, prompt templates, and extension commands with the same full-screen picker style as model selection."
 					leadTitle="Command insertion"
 					leadDescription="Selecting a helper inserts its slash command into the composer draft instead of sending it immediately."
 					searchPlaceholder="Search native commands, slash commands, or extensions..."

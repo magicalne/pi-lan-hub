@@ -1,6 +1,8 @@
 # Protocol
 
 The node serves the browser directly.
+A single node may project multiple local harness homes in one UI, starting with OMP and legacy `pi`.
+OMP remains the default harness, with legacy `pi` config and CLI aliases retained for migration.
 
 ## Envelope shape
 
@@ -28,8 +30,13 @@ WebSocket messages use versioned envelopes:
 
 ## HTTP surfaces
 
-- `GET /api/bootstrap` — browser bootstrap state projected to one visible tab session per project cwd, excluding archived sessions
-- `GET /api/sessions` — one visible tab session per project cwd, excluding archived sessions
+- `GET /api/bootstrap` — browser bootstrap state projected to one visible tab session per project cwd and harness, excluding archived sessions
+- `GET /api/sessions` — one visible tab session per project cwd and harness, excluding archived sessions
+
+`SessionRecord` payloads include a `harness` object with:
+
+- `id` — stable harness identifier such as `omp` or `pi`
+- `label` — UI-facing harness label such as `OMP` or `pi`
 - `GET /api/sessions/:id`
 - `GET /api/sessions/:id/helpers`
 - `POST /api/sessions/:id/attach`
@@ -65,11 +72,11 @@ Successful responses return `202 Accepted`:
 
 For attached sessions the response includes:
 
-- model options sourced from `settings.json` model preferences and reconciled against the attached pi RPC runtime (`get_available_models` + `get_state`)
-- `thinkingLevels`, the current model's supported reasoning levels using pi's own availability rules
-- native pi commands supported by the browser RPC bridge
-- prompt-template and extension slash commands discovered by pi RPC `get_commands`
-- skill commands discovered by pi RPC `get_commands`
+- model options sourced from `settings.json` model preferences and reconciled against the attached agent RPC runtime (`get_available_models` + `get_state`)
+- `thinkingLevels`, the current model's supported reasoning levels using the runtime's own availability rules
+- native agent commands supported by the browser RPC bridge
+- prompt-template and extension slash commands discovered by agent RPC `get_commands`
+- skill commands discovered by agent RPC `get_commands`
 
 ## Model helper options
 
@@ -87,9 +94,9 @@ Model options include:
 
 When `enabledModels` is configured in `settings.json`, helper options are driven by that scoped list order and do not fall back to a generic runtime-supported model list. If there is no scoped list, the configured default provider/model may seed the helper list before any runtime fallback.
 
-Settings references that do not exist in the current pi RPC runtime may still appear as disabled entries with `settingsRef` and `unavailableReason` so the browser can explain why they cannot be selected.
+Settings references that do not exist in the current agent RPC runtime may still appear as disabled entries with `settingsRef` and `unavailableReason` so the browser can explain why they cannot be selected.
 
-A model not available in the current pi RPC runtime must not be made selectable; the browser must not issue a model-switch command for a disabled option.
+A model not available in the current agent RPC runtime must not be made selectable; the browser must not issue a model-switch command for a disabled option.
 
 ## Thinking-level switching
 
@@ -99,7 +106,7 @@ A model not available in the current pi RPC runtime must not be made selectable;
 { "level": "high" }
 ```
 
-Allowed levels follow pi RPC mode:
+Allowed levels follow agent RPC mode:
 
 - `off`
 - `minimal`
@@ -110,9 +117,9 @@ Allowed levels follow pi RPC mode:
 
 The helpers response only exposes the levels supported by the current attached model. `xhigh` appears only when the current model explicitly supports it.
 
-## Native pi commands
+## Native agent commands
 
-The browser still posts composer text to `POST /api/sessions/:id/prompt`. The node parses drafts that start with a supported native pi command and dispatches the mapped RPC command instead of sending a normal LLM prompt.
+The browser still posts composer text to `POST /api/sessions/:id/prompt`. The node parses drafts that start with a supported native agent command and dispatches the mapped RPC command instead of sending a normal LLM prompt.
 
 Supported mappings:
 

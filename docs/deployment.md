@@ -2,7 +2,7 @@
 
 ## Node
 
-Run one node on each Mac that hosts `pi` work:
+Run one node on each Mac that hosts OMP or other supported agent work:
 
 ```bash
 bun run dev:node
@@ -19,13 +19,25 @@ Typical browser URL:
 
 Important behavior:
 
-- reads local sessions from `~/.pi/agent/sessions/`
+- reads local sessions from the configured primary harness folder and its side-by-side peers when present, default `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`
 - serves the web UI directly
-- attaches pi RPC control only when requested
+- attaches harness RPC control only when requested, using the selected session's own harness runtime
+- keeps all control actions scoped to the selected session's harness
 
 Optional testing override:
 
-- `--pi-agent-dir <path>` points the node at an alternate `pi` agent directory for isolated testing
+- `--agent-dir <path>` points the node at an alternate primary harness directory for isolated testing
+
+## Runtime selection
+
+OMP is the default runtime.
+
+- default command: `omp`
+- default agent home: `~/.omp/agent`
+- legacy `pi` sessions are auto-discovered when `~/.pi/agent` sits alongside the configured OMP home
+- if you still need legacy `pi` as the primary harness, pass `--agent-command "$(which pi)" --agent-dir ~/.pi/agent`
+- legacy aliases `--pi-command` and `--pi-agent-dir` remain accepted during the transition
+- run multiple nodes only when you need isolated non-sibling harness homes or separate LAN endpoints
 
 ## Binary launcher
 
@@ -45,9 +57,11 @@ Run the stable long-running service:
 ./apps/node/dist/pi-lan-hub-launcher \
   --repo-root "$PWD" \
   --port 8347 \
-  --pi-command "$(which pi)" \
+  --agent-command "$(which omp)" \
   --node-command "$(which node)"
 ```
+
+On first start, the compiled launcher stages the matching `@oh-my-pi/pi-natives` addon from the checkout under `--repo-root` into `~/.omp/natives/<version>/`, so keep `bun install` current in that repo before launching it.
 
 This binary is the stable daily-use entrypoint.
 When you want to roll out an update, build a new binary and restart it.
@@ -61,19 +75,26 @@ When the node is running from the CLI or launcher entrypoint, the web UI can als
 - `--host <host>` - bind host, default `0.0.0.0`
 - `--port <port>` - node port
 - `--web-dist <path>` - built web assets directory used by the node server
-- `--pi-command <path>` - explicit `pi` executable path
-- `--node-command <path>` - explicit `node` path for `pi` shebang resolution
-- `--pi-agent-dir <path>` - alternate agent dir for isolated testing
+- `--agent-command <path>` - explicit agent executable path
+- `--node-command <path>` - explicit `node` path for shebang resolution
+- `--agent-dir <path>` - alternate agent dir for isolated testing
 - `--label <text>` - override node label
 - `--poll-interval-ms <ms>` - polling override
 - `--allow-public` - disable private-IP-only browser restriction
-- `--no-rpc-extensions` - start pi RPC without extensions
+- `--no-rpc-extensions` - start agent RPC without extensions
+
+Legacy aliases:
+
+- `--pi-command <path>` - compatibility alias for `--agent-command`
+- `--pi-agent-dir <path>` - compatibility alias for `--agent-dir`
 
 ### Runtime path notes
 
-If `pi` is installed somewhere unusual, pass `--pi-command /absolute/path/to/pi`.
+If `omp` is installed somewhere unusual, pass `--agent-command /absolute/path/to/omp`.
 
-If that `pi` entrypoint is a Node script using `#!/usr/bin/env node`, also pass `--node-command /absolute/path/to/node` so the launcher can resolve Node even outside your interactive shell setup.
+If that `omp` entrypoint is a Node script using `#!/usr/bin/env node`, also pass `--node-command /absolute/path/to/node` so the launcher can resolve Node even outside your interactive shell setup.
+
+If you are still targeting legacy `pi`, point `--agent-command` and `--agent-dir` at the legacy install and session home instead of changing the node UI behavior.
 
 ### Service data directories
 
@@ -88,7 +109,7 @@ Override with `--data-dir` if you want a custom location.
 Dev keeps the older two-process flow:
 
 ```bash
-bun run apps/node/src/cli.ts --port 8348 --pi-command "$(which pi)"
+bun run apps/node/src/cli.ts --port 8348 --agent-command "$(which omp)"
 PI_NODE_URL=http://127.0.0.1:8348 bun run --cwd apps/web dev -- --host 0.0.0.0 --port 5173
 ```
 
@@ -112,7 +133,6 @@ It proxies browser API and WebSocket traffic to the node at `http://127.0.0.1:83
 ```bash
 PI_NODE_URL=http://127.0.0.1:9000 bun run dev:web
 ```
-
 
 ## Network note
 
