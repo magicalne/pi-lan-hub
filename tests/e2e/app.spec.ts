@@ -17,11 +17,12 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await page.getByTestId("session-drawer-toggle").click();
 	await expect(page.getByTestId("session-tabs-sidebar")).toBeVisible();
 	const tabs = page.locator(".session-tab");
-	await expect(tabs).toHaveCount(4);
+	await expect(tabs).toHaveCount(3);
 	await expect(tabs.first()).toContainText(/mobile-app.*OMP/i);
-	await expect(tabs.nth(1)).toContainText(/api-server.*OMP/i);
-	await expect(tabs.nth(2)).toContainText(/api-server.*pi/i);
-	await expect(tabs.nth(3)).toContainText(/super-long-project.*OMP/i);
+	await expect(tabs.nth(1)).toContainText(/api-server/i);
+	await expect(tabs.nth(1)).toContainText(/OMP/i);
+	await expect(tabs.nth(1)).toContainText(/pi/i);
+	await expect(tabs.nth(2)).toContainText(/super-long-project.*OMP/i);
 
 	await page.getByRole("button", { name: /api-server.*pi.*legacy-review/i }).click();
 	await expect(page.locator(".conversation-strip")).toContainText("api-server");
@@ -90,6 +91,58 @@ test("mobile node UI uses review-first session drawer and on-demand prompt sheet
 	await expect(page.getByTestId("status-bar-line")).toContainText("ctx");
 
 	await page.screenshot({ path: "test-results/mobile-node-ui.png", fullPage: true });
+});
+
+test("mobile project entry opens existing folders and creates new sessions", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 700 });
+	await page.goto("/");
+	await expect(page.locator("header.app-header")).toContainText("Demo Mac");
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await expect(page.getByTestId("open-project")).toBeVisible();
+	await page.getByTestId("open-project").click();
+	await expect(page.getByTestId("project-entry-sheet")).toContainText("folders on Demo Mac");
+	await expect(page.getByTestId("project-entry-harnesses")).toContainText("OMP");
+	await expect(page.getByTestId("project-entry-harnesses")).toContainText("pi");
+	await page.getByTestId("project-entry-harnesses").getByRole("button", { name: /^OMP$/i }).click();
+
+	await page
+		.getByTestId("project-entry-recent-list")
+		.getByRole("button", { name: /api-server.*OMP/i })
+		.click();
+	await expect(page.getByTestId("project-entry-sheet")).toHaveCount(0);
+	await expect(page.locator(".conversation-strip")).toContainText("api-server");
+	await expect(page.locator(".conversation-strip")).toContainText(/OMP ·/i);
+	await expect(page.getByTestId("attach-session")).toBeVisible();
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await page.getByTestId("open-project").click();
+	await page
+		.getByTestId("project-directory-list")
+		.getByRole("button", { name: /fresh-project/i })
+		.click();
+	await expect(page.getByTestId("project-entry-current-path")).toContainText("fresh-project");
+	await page.getByRole("button", { name: /use this folder/i }).click();
+	await expect(page.getByTestId("project-entry-sheet")).toHaveCount(0);
+	await expect(page.locator(".conversation-strip")).toContainText("fresh-project");
+	await expect(page.locator(".conversation-strip")).toContainText(/OMP ·/i);
+	await expect(page.getByTestId("prompt-trigger")).toBeVisible();
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await page.getByTestId("open-project").click();
+	await page.getByRole("button", { name: /new folder/i }).click();
+	await page.getByTestId("project-entry-harnesses").getByRole("button", { name: /^pi$/i }).click();
+	await page.getByTestId("project-name-input").fill("pi-created-app");
+	await page.getByTestId("create-project-submit").click();
+	await expect(page.getByTestId("project-entry-sheet")).toHaveCount(0);
+	await expect(page.locator(".conversation-strip")).toContainText("pi-created-app");
+	await expect(page.locator(".conversation-strip")).toContainText(/pi ·/i);
+	await expect(page.getByTestId("prompt-trigger")).toBeVisible();
+
+	await page.getByTestId("session-drawer-toggle").click();
+	await expect(
+		page.getByTestId("session-tabs-sidebar").getByRole("button", { name: /pi-created-app.*pi/i }),
+	).toBeVisible();
 });
 
 test("failed prompt keeps the draft and shows an inline prompt-sheet error", async ({ page }) => {

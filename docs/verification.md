@@ -23,21 +23,26 @@ Cover:
 
 - protocol fixtures
 - shared browser reducer behavior
-- project-tab selection and ordering helpers, including per-project+harness grouping
-- label trimming helpers
+- project grouping, runtime-entry selection, and label trimming helpers
 - browser connection / websocket reconnect behavior
-- config parsing for neutral `agent*` fields plus legacy `pi*` aliases
-- model helper sourcing through the OMP `Settings` API and harness metadata projection
+- config path resolution plus parsing for TOML runtime-catalog fields, neutral `agent*` fields, legacy `pi*` aliases, and `workspaceDir`
+- model helper sourcing through the OMP `Settings` API and runtime metadata projection
+- project-entry protocol schemas and workspace path validation helpers
 
 ### Integration
 
 Cover with real node-server HTTP requests:
 
 - session discovery from seeded OMP + legacy `pi` session files
-- project-tab list/bootstrap projection, including duplicated cwd entries when harnesses differ
+- project-first bootstrap projection, including one top-level project row per cwd with runtime entries beneath it
 - websocket bootstrap parity with HTTP bootstrap projection
 - session detail fetch
-- API error mapping for not-found vs conflict cases
+- project-entry bootstrap for `workspaceDir`, supported runtimes, and grouped recent projects
+- project-entry directory browsing within `workspaceDir`
+- open existing cwd and reuse the current visible project+runtime entry without changing its control state
+- open existing cwd with no prior visible runtime entry and create+attach a new one
+- create a new directory and start an attached session there
+- invalid path, workspace escape, and duplicate-folder error mapping
 - restart capability exposure and confirmed restart request handling when a fake lifecycle is injected
 - attach / detach
 - native agent command dispatch through the prompt route (`/compact` at minimum, `/new` when session switching is in scope)
@@ -45,14 +50,23 @@ Cover with real node-server HTTP requests:
 - model switching with settings-driven model sources
 - thinking-level switching through the dedicated session route
 - abort
+- legacy JSON config boot compatibility plus TOML config boot with CLI overrides
 - disk refresh after file updates
 
 ### Browser automation
 
 Cover on a phone-sized viewport:
 
-- session drawer and one-tab-per-project+harness behavior, with visible harness labels
-- attach flow, including harness-specific confirmation copy
+- project drawer shows one project row when the same cwd has both OMP and pi sessions
+- runtime sublist / switcher exposes OMP and pi entries with visible runtime labels
+- drawer-level `Open project` action
+- empty-state `Open existing project` / `Create new project` actions
+- existing-folder flow reuses the visible latest entry for the selected `project + runtime`
+- existing-folder flow for an unseen runtime entry creates a new attached session
+- new-folder flow creates a directory and lands on the new attached session
+- runtime choice remains visible through project-entry flows
+- reused existing sessions keep their original attach/read-only safety state
+- attach flow, including runtime-specific confirmation copy
 - native agent command helper visibility and insertion
 - slash command insertion through the full-screen helper picker
 - skill insertion through the full-screen helper picker
@@ -68,6 +82,7 @@ Cover on a phone-sized viewport:
 - reconnecting status after websocket interruption when covered by a deterministic harness
 - status bar rendering
 - short-viewport prompt-sheet reachability and visible chat-history area
+- no page-level horizontal scrolling during project-entry flows
 
 Use DOM assertions first.
 Use screenshots for visual spot checks and milestone evidence.

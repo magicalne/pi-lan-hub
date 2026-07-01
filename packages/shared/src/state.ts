@@ -7,13 +7,28 @@ import type {
 	SessionRecord,
 	TimelineItem,
 } from "@pi-lan-hub/protocol";
-import { clampTimeline, latestTimelinePreview, selectSessionTabs } from "./utils.ts";
+import { clampTimeline, latestTimelinePreview, selectProjectSummaries } from "./utils.ts";
 
 export type AppState = BootstrapState;
+
+function withSessions(
+	state: AppState,
+	sessions: SessionRecord[],
+	overrides: Partial<Pick<AppState, "timelines" | "commands">> = {},
+): AppState {
+	return {
+		...state,
+		...overrides,
+		sessions,
+		projects: selectProjectSummaries(sessions),
+		meta: { ...state.meta, generatedAt: Date.now() },
+	};
+}
 
 export function createEmptyState(now = Date.now()): AppState {
 	return {
 		devices: [],
+		projects: [],
 		sessions: [],
 		timelines: {},
 		commands: {},
@@ -25,11 +40,14 @@ export function createEmptyState(now = Date.now()): AppState {
 }
 
 export function projectBrowserState(state: AppState, now = Date.now()): AppState {
-	const sessions = selectSessionTabs(state.sessions, now);
-	const visibleIds = new Set(sessions.map((session) => session.sessionInstanceId));
+	const projects = selectProjectSummaries(state.sessions, now);
+	const visibleIds = new Set(
+		projects.flatMap((project) => project.runtimes.map((runtime) => runtime.sessionInstanceId)),
+	);
 	return {
 		...state,
-		sessions,
+		projects,
+		sessions: state.sessions.filter((session) => visibleIds.has(session.sessionInstanceId)),
 		timelines: Object.fromEntries(
 			Object.entries(state.timelines).filter(([sessionInstanceId]) => visibleIds.has(sessionInstanceId)),
 		),
@@ -56,14 +74,11 @@ export function upsertDevice(state: AppState, device: DeviceRecord): AppState {
 }
 
 export function upsertSession(state: AppState, session: SessionRecord): AppState {
-	return {
-		...state,
-		sessions: replaceById(state.sessions, "sessionInstanceId", session),
-		timelines: state.timelines[session.sessionInstanceId]
-			? state.timelines
-			: { ...state.timelines, [session.sessionInstanceId]: [] },
-		meta: { ...state.meta, generatedAt: Date.now() },
-	};
+	const nextSessions = replaceById(state.sessions, "sessionInstanceId", session);
+	const nextTimelines = state.timelines[session.sessionInstanceId]
+		? state.timelines
+		: { ...state.timelines, [session.sessionInstanceId]: [] };
+	return withSessions(state, nextSessions, { timelines: nextTimelines });
 }
 
 export function applySessionSnapshot(state: AppState, session: SessionRecord, timeline: TimelineItem[]): AppState {
@@ -72,22 +87,18 @@ export function applySessionSnapshot(state: AppState, session: SessionRecord, ti
 		...session,
 		lastPreview: preview,
 	});
-	return {
-		...nextState,
+	return withSessions(nextState, nextState.sessions, {
 		timelines: { ...nextState.timelines, [session.sessionInstanceId]: clampTimeline(timeline) },
-		meta: { ...nextState.meta, generatedAt: Date.now() },
-	};
+	});
 }
 
 export function removeSession(state: AppState, sessionInstanceId: string): AppState {
-	const nextTimelines = { ...state.timelines };
-	delete nextTimelines[sessionInstanceId];
-	return {
-		...state,
-		sessions: state.sessions.filter((session) => session.sessionInstanceId !== sessionInstanceId),
-		timelines: nextTimelines,
-		meta: { ...state.meta, generatedAt: Date.now() },
-	};
+	const { [sessionInstanceId]: _removedTimeline, ...nextTimelines } = state.timelines;
+	return withSessions(
+		state,
+		state.sessions.filter((session) => session.sessionInstanceId !== sessionInstanceId),
+		{ timelines: nextTimelines },
+	);
 }
 
 function updateTimelineItem(
@@ -297,12 +308,9 @@ export function applySessionEvent(state: AppState, sessionInstanceId: string, ev
 		};
 	});
 
-	return {
-		...state,
-		sessions: nextSessions,
+	return withSessions(state, nextSessions, {
 		timelines: { ...state.timelines, [sessionInstanceId]: nextTimeline },
-		meta: { ...state.meta, generatedAt: Date.now() },
-	};
+	});
 }
 
 export function upsertCommand(state: AppState, command: CommandRecord): AppState {

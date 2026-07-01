@@ -3,6 +3,9 @@ import {
 	type BrowserWsMessage,
 	type CommandRecord,
 	type CommandResultPayload,
+	type ProjectBrowseResponse,
+	type ProjectEntryResponse,
+	type ProjectLaunchResponse,
 	type SessionDetail,
 	type SessionHarness,
 	type SessionHelpers,
@@ -13,15 +16,16 @@ import {
 import {
 	type AppState,
 	type NodeConfig,
-	NodeConfigSchema,
 	applySessionEvent,
 	applySessionSnapshot,
 	createEmptyState,
-	defaultDataDir,
+	nodeConfigPath,
 	projectBrowserState,
 	projectNameFromCwd,
-	readJsonFile,
+	readNodeConfigFile,
 	removeSession as removeSessionFromState,
+	selectProjectSummaries,
+	selectSessionTabs,
 	upsertCommand,
 	upsertDevice,
 	upsertSession,
@@ -30,6 +34,15 @@ import type { WebSocket } from "ws";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { type SessionHarnessProfile, resolveNodeHarnesses } from "./harnesses.ts";
 import { nativePiCommandForName, parseNativePiCommand } from "./native-commands.ts";
+import {
+	createProjectDirectory,
+	listWorkspaceDirectories,
+	pathIsWithinWorkspace,
+	resolveCreateProjectPath,
+	resolveExistingProjectPath,
+	resolveWorkspaceBrowse,
+	resolveWorkspaceRoot,
+} from "./project-entry.ts";
 import { type AttachedSessionController, createRpcSessionController } from "./rpc-controller.ts";
 import { listHarnessSessions, openSessionSnapshot, sessionInstanceIdForFile } from "./session-catalog.ts";
 
@@ -106,7 +119,7 @@ export class NodeService {
 	}
 
 	static load(configPath: string) {
-		return new NodeService(readJsonFile(configPath, NodeConfigSchema));
+		return new NodeService(readNodeConfigFile(configPath));
 	}
 
 	async start(): Promise<void> {
@@ -255,6 +268,59 @@ export class NodeService {
 		if (byFile) return byFile;
 		const byId = this.harnesses.find((harness) => harness.id === session.harness.id);
 		return byId ?? this.harnesses[0]!;
+	}
+
+	private harnessProfileForId(runtimeId: string): SessionHarnessProfile {
+		const harness = this.harnesses.find((candidate) => candidate.id === runtimeId);
+		if (!harness) {
+			throw new BadRequestError(`Unknown runtime: ${runtimeId}`);
+		}
+		return harness;
+	}
+
+	private visibleSessionForProject(cwd: string, runtimeId: string): SessionRecord | undefined {
+		return selectSessionTabs(this.state.sessions).find(
+			(session) => session.harness.id === runtimeId && session.cwd === cwd,
+		);
+	}
+
+	private projectEntryRecentProjects(workspaceDir: string): ProjectEntryResponse["recentProjects"] {
+		return selectProjectSummaries(this.state.sessions).filter((project) =>
+			pathIsWithinWorkspace(workspaceDir, project.cwd),
+		);
+	}
+
+	private async createSavedSessionFile(cwd: string, harness: SessionHarnessProfile): Promise<string> {
+		const { SessionManager } = await import("@oh-my-pi/pi-coding-agent/session/session-manager");
+		const sessionDir =
+			typeof SessionManager.getDefaultSessionDir === "function"
+				? SessionManager.getDefaultSessionDir(cwd, harness.agentDir)
+				: `${harness.sessionRoot}/--${Buffer.from(cwd).toString("base64url")}--`;
+		const sessionManager = SessionManager.create(cwd, sessionDir);
+		try {
+			if (typeof (sessionManager as { ensureOnDisk?: () => Promise<void> }).ensureOnDisk === "function") {
+				await sessionManager.ensureOnDisk();
+			} else if (typeof sessionManager.flush === "function") {
+				await sessionManager.flush();
+			}
+			const sessionFile = sessionManager.getSessionFile();
+			if (!sessionFile) {
+				throw new ConflictError(`Failed to create a saved session for ${cwd}`);
+			}
+			if (typeof (sessionManager as { close?: () => Promise<void> }).close === "function") {
+				await sessionManager.close();
+			}
+			return sessionFile;
+		} catch (error) {
+			try {
+				if (typeof (sessionManager as { close?: () => Promise<void> }).close === "function") {
+					await sessionManager.close();
+				}
+			} catch {
+				// best effort cleanup
+			}
+			throw error;
+		}
 	}
 
 	private sessionHarnessLabel(session: Pick<SessionRecord, "harness">): string {
@@ -508,6 +574,62 @@ export class NodeService {
 			timeline: this.state.timelines[sessionInstanceId] ?? [],
 			helpers: await this.getSessionHelpers(sessionInstanceId),
 		};
+	}
+
+	async getProjectEntry(): Promise<ProjectEntryResponse> {
+		const workspaceDir = await resolveWorkspaceRoot(this.config.workspaceDir);
+		return {
+			workspaceDir,
+			runtimes: this.harnesses.map(({ id, label }) => ({ id, label })),
+			recentProjects: this.projectEntryRecentProjects(workspaceDir),
+		};
+	}
+
+	async browseProjects(requestedPath?: string): Promise<ProjectBrowseResponse> {
+		const browseState = await resolveWorkspaceBrowse(this.config.workspaceDir, requestedPath);
+		return {
+			...browseState,
+			directories: await listWorkspaceDirectories(browseState.currentPath),
+		};
+	}
+
+	private async launchProjectSession(harness: SessionHarnessProfile, cwd: string): Promise<ProjectLaunchResponse> {
+		const existing = this.visibleSessionForProject(cwd, harness.id);
+		if (existing) {
+			return {
+				...(await this.getSessionDetail(existing.sessionInstanceId)),
+				created: false,
+			};
+		}
+
+		const sessionFile = await this.createSavedSessionFile(cwd, harness);
+		const sessionInstanceId = sessionInstanceIdForFile(this.config.deviceId, sessionFile);
+		await this.syncSessionCatalog(true);
+		const createdSession = this.state.sessions.find((session) => session.sessionInstanceId === sessionInstanceId);
+		if (!createdSession) {
+			throw new NotFoundError(`Created session could not be discovered: ${sessionFile}`);
+		}
+		const attachResult = await this.attachSession(sessionInstanceId, true);
+		if (!attachResult.success) {
+			throw new ConflictError(attachResult.error ?? "Failed to attach the new session.");
+		}
+		return {
+			...(await this.getSessionDetail(sessionInstanceId)),
+			created: true,
+		};
+	}
+
+	async openProject(runtimeId: string, cwd: string): Promise<ProjectLaunchResponse> {
+		const harness = this.harnessProfileForId(runtimeId);
+		const resolved = await resolveExistingProjectPath(this.config.workspaceDir, cwd);
+		return await this.launchProjectSession(harness, resolved.cwd);
+	}
+
+	async createProject(runtimeId: string, parentPath: string, projectName: string): Promise<ProjectLaunchResponse> {
+		const harness = this.harnessProfileForId(runtimeId);
+		const resolved = await resolveCreateProjectPath(this.config.workspaceDir, parentPath, projectName);
+		await createProjectDirectory(resolved.cwd);
+		return await this.launchProjectSession(harness, resolved.cwd);
 	}
 
 	async attachSession(sessionInstanceId: string, confirmTakeover = true): Promise<CommandResultPayload> {
@@ -768,6 +890,6 @@ export class NodeService {
 	}
 }
 
-export function loadNodeService(configPath = `${defaultDataDir()}/node.json`) {
+export function loadNodeService(configPath = nodeConfigPath()) {
 	return NodeService.load(configPath);
 }

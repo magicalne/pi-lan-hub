@@ -1,8 +1,14 @@
-import type { CommandResultPayload, PromptMode, SessionHelpers, ThinkingLevel } from "@pi-lan-hub/protocol";
+import type {
+	CommandResultPayload,
+	ProjectLaunchResponse,
+	PromptMode,
+	SessionHelpers,
+	ThinkingLevel,
+} from "@pi-lan-hub/protocol";
 import {
 	abbreviatePath,
+	applySessionSnapshot,
 	capabilitiesToLabels,
-	isArchivedSession,
 	selectSessionTabs,
 	sessionPrimaryStatus,
 	truncateLabel,
@@ -11,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type UiActionResult, actionError, apiFetch, okActionResult } from "./api.ts";
 import { MessageCard } from "./components/MessageCard.tsx";
 import { NodeActionsSheet } from "./components/NodeActionsSheet.tsx";
+import { type ProjectEntryMode, ProjectEntrySheet } from "./components/ProjectEntrySheet.tsx";
 import { PromptSheet } from "./components/PromptSheet.tsx";
 import { SessionTab } from "./components/SessionTab.tsx";
 import { StatusBar } from "./components/StatusBar.tsx";
@@ -18,7 +25,7 @@ import { statusClass } from "./format.ts";
 import { useBrowserConnection } from "./useBrowserConnection.ts";
 
 export function App() {
-	const { state, serverStatus, connectionError } = useBrowserConnection();
+	const { state, setState, serverStatus, connectionError } = useBrowserConnection();
 	const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
 	const [helpersBySessionId, setHelpersBySessionId] = useState<Record<string, SessionHelpers>>({});
 	const [actionErrorMessage, setActionErrorMessage] = useState<string>();
@@ -34,6 +41,8 @@ export function App() {
 	const [composerOpen, setComposerOpen] = useState(false);
 	const [attachDialogOpen, setAttachDialogOpen] = useState(false);
 	const [nodeActionsOpen, setNodeActionsOpen] = useState(false);
+	const [projectEntryOpen, setProjectEntryOpen] = useState(false);
+	const [projectEntryMode, setProjectEntryMode] = useState<ProjectEntryMode>("existing");
 	const [sessionFilter, setSessionFilter] = useState("");
 	const chatScrollRef = useRef<HTMLDivElement>(null);
 	const stickToBottomRef = useRef(true);
@@ -41,33 +50,38 @@ export function App() {
 	const [newMessageCount, setNewMessageCount] = useState(0);
 
 	const sessions = useMemo(() => selectSessionTabs(state.sessions), [state.sessions]);
-	const visibleProjectCount = useMemo(() => {
-		const projectKeys = new Set(
-			state.sessions
-				.filter((session) => !isArchivedSession(session))
-				.map((session) => session.cwd || session.projectName),
-		);
-		return projectKeys.size;
-	}, [state.sessions]);
-	const visibleSessions = useMemo(() => {
+	const sessionsById = useMemo(
+		() => new Map(sessions.map((session) => [session.sessionInstanceId, session] as const)),
+		[sessions],
+	);
+	const visibleProjectCount = state.projects.length;
+	const visibleProjects = useMemo(() => {
 		const query = sessionFilter.trim().toLowerCase();
-		if (!query) return sessions;
-		return sessions.filter((session) => {
+		if (!query) return state.projects;
+		return state.projects.filter((project) => {
 			return [
-				session.projectName,
-				session.cwd,
-				session.sessionName,
-				session.model,
-				session.harness.id,
-				session.harness.label,
+				project.projectName,
+				project.cwd,
+				...project.runtimes.flatMap((runtime) => [runtime.label, runtime.runtimeId, runtime.sessionName]),
 			]
 				.filter(Boolean)
 				.some((value) => value?.toLowerCase().includes(query));
 		});
-	}, [sessions, sessionFilter]);
+	}, [sessionFilter, state.projects]);
 	const selectedSession = useMemo(
 		() => sessions.find((session) => session.sessionInstanceId === selectedSessionId) ?? sessions[0] ?? null,
 		[sessions, selectedSessionId],
+	);
+	const selectedProject = useMemo(
+		() =>
+			state.projects.find((project) =>
+				project.runtimes.some(
+					(runtime) => runtime.sessionInstanceId === (selectedSession?.sessionInstanceId ?? selectedSessionId),
+				),
+			) ??
+			state.projects[0] ??
+			null,
+		[state.projects, selectedSession, selectedSessionId],
 	);
 	const timeline = useMemo(
 		() => (selectedSession ? (state.timelines[selectedSession.sessionInstanceId] ?? []) : []),
@@ -369,6 +383,34 @@ export function App() {
 		}
 	}, []);
 
+	const handleProjectLaunch = useCallback(
+		(result: ProjectLaunchResponse) => {
+			setState((current) => applySessionSnapshot(current, result.session, result.timeline));
+			setHelpersBySessionId((current) => ({
+				...current,
+				[result.session.sessionInstanceId]: result.helpers,
+			}));
+			setSelectedSessionId(result.session.sessionInstanceId);
+			setActionErrorMessage(undefined);
+			setProjectEntryOpen(false);
+		},
+		[setState],
+	);
+
+	const openProjectEntry = useCallback(
+		(mode: ProjectEntryMode) => {
+			setActionErrorMessage(undefined);
+			setComposerOpen(false);
+			setAttachDialogOpen(false);
+			setProjectEntryMode(mode);
+			setProjectEntryOpen(true);
+			if (!isDesktop) {
+				setDrawerOpen(false);
+			}
+		},
+		[isDesktop],
+	);
+
 	const openPromptSheet = useCallback(() => {
 		if (!selectedSession) return;
 		setActionErrorMessage(undefined);
@@ -384,20 +426,77 @@ export function App() {
 	}, []);
 
 	if (!selectedSession) {
-		const emptyMessage = state.sessions.length
-			? "No visible project tabs. Archived sessions are hidden from the drawer."
-			: "No sessions found in the local harness session folders.";
+		const emptyTitle = state.projects.length ? "No visible project" : "No session yet";
+		const emptyMessage = state.projects.length
+			? "Archived sessions are hidden from the drawer. Select a runtime entry or open a project folder on the node machine to continue."
+			: "No sessions were found in the configured OMP / pi runtime homes. Open an existing project or create a new project folder on the node machine to start.";
 		return (
-			<div className="app-shell empty-shell">
+			<div className={`app-shell empty-shell ${projectEntryOpen ? "sheet-open" : ""}`}>
 				<header className="app-header">
 					<div className="topbar-copy">
 						<div className="app-kicker">π node</div>
-						<h1>No session</h1>
+						<h1>{emptyTitle}</h1>
 						<div className="header-meta">{deviceLabel}</div>
 					</div>
-					<div className={`status-pill ${statusClass(serverStatus)}`}>{serverStatus}</div>
+					<div className="topbar-status">
+						<div className={`status-pill ${statusClass(serverStatus)}`}>{serverStatus}</div>
+						{canRestartNode ? (
+							<button
+								type="button"
+								className="icon-button topbar-action"
+								onClick={() => setNodeActionsOpen(true)}
+								data-testid="node-actions-trigger"
+								aria-label="Open node actions"
+								title="Node actions"
+							>
+								↻
+							</button>
+						) : null}
+					</div>
 				</header>
-				<main className="empty-view">{emptyMessage}</main>
+				<main className="empty-view">
+					<div className="empty-state">
+						<div className="empty-state-title">{emptyTitle}</div>
+						<div className="empty-state-hint">{emptyMessage}</div>
+						<div className="empty-state-actions">
+							<button
+								type="button"
+								className="secondary-button"
+								onClick={() => openProjectEntry("existing")}
+								data-testid="open-existing-project"
+							>
+								Open existing project
+							</button>
+							<button
+								type="button"
+								className="primary-button"
+								onClick={() => openProjectEntry("create")}
+								data-testid="create-project"
+							>
+								Create new project
+							</button>
+						</div>
+						{displayError ? <div className="error-banner empty-state-error">{displayError}</div> : null}
+					</div>
+				</main>
+				{projectEntryOpen ? (
+					<ProjectEntrySheet
+						deviceLabel={deviceLabel}
+						mode={projectEntryMode}
+						initialRuntimeId={state.projects[0]?.runtimes[0]?.runtimeId ?? sessions[0]?.harness.id}
+						projects={state.projects}
+						onClose={() => setProjectEntryOpen(false)}
+						onResolved={handleProjectLaunch}
+					/>
+				) : null}
+				{nodeActionsOpen ? (
+					<NodeActionsSheet
+						onClose={() => setNodeActionsOpen(false)}
+						onRestart={handleRestartNode}
+						isRestarting={isRestarting}
+						errorMessage={displayError}
+					/>
+				) : null}
 			</div>
 		);
 	}
@@ -426,7 +525,7 @@ export function App() {
 					</button>
 					<div className="topbar-copy">
 						<div className="app-kicker">π node · {deviceLabel}</div>
-						<h1>{truncateLabel(selectedSession.projectName, 26)}</h1>
+						<h1>{truncateLabel(selectedProject?.projectName ?? selectedSession.projectName, 26)}</h1>
 						<div className="header-meta">
 							{visibleProjectCount} projects · {selectedSession.harness.label} ·{" "}
 							{truncateLabel(selectedSession.sessionName ?? "session", 24)}
@@ -458,33 +557,44 @@ export function App() {
 							<div className="sidebar-title">Sessions</div>
 							<div className="sidebar-subtitle">One non-archived tab per project and harness.</div>
 						</div>
-						<button
-							type="button"
-							className="icon-button drawer-close"
-							onClick={() => setDrawerOpen(false)}
-							aria-label="Close sessions"
-						>
-							×
-						</button>
+						<div className="drawer-head-actions">
+							<button
+								type="button"
+								className="secondary-button drawer-project-button"
+								onClick={() => openProjectEntry("existing")}
+								data-testid="open-project"
+							>
+								Open project
+							</button>
+							<button
+								type="button"
+								className="icon-button drawer-close"
+								onClick={() => setDrawerOpen(false)}
+								aria-label="Close sessions"
+							>
+								×
+							</button>
+						</div>
 					</div>
 					<label className="session-search">
-						<span className="sr-only">Search sessions</span>
+						<span className="sr-only">Search projects</span>
 						<input
 							value={sessionFilter}
 							onChange={(event) => setSessionFilter(event.target.value)}
-							placeholder="Search sessions or harnesses..."
+							placeholder="Search projects or runtimes..."
 							data-testid="session-search"
 						/>
 					</label>
 					<div className="session-list-label">Active first · recent next</div>
 					<div className="session-tab-list">
-						{visibleSessions.map((session) => (
+						{visibleProjects.map((project) => (
 							<SessionTab
-								key={session.sessionInstanceId}
-								session={session}
-								selected={session.sessionInstanceId === selectedSession.sessionInstanceId}
-								onSelect={() => {
-									setSelectedSessionId(session.sessionInstanceId);
+								key={project.cwd}
+								project={project}
+								selectedSessionId={selectedSession.sessionInstanceId}
+								sessionsById={sessionsById}
+								onSelectSession={(sessionInstanceId) => {
+									setSelectedSessionId(sessionInstanceId);
 									setActionErrorMessage(undefined);
 									if (!isDesktop) {
 										setDrawerOpen(false);
@@ -507,7 +617,7 @@ export function App() {
 					<section className="conversation-strip" aria-label="Current session">
 						<div className="conversation-title-block">
 							<div className="conversation-title-row">
-								<h2>{selectedSession.sessionName ?? selectedSession.projectName}</h2>
+								<h2>{selectedSession.sessionName ?? selectedProject?.projectName ?? selectedSession.projectName}</h2>
 								<span className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
 							</div>
 							<div className="conversation-subtitle">
@@ -633,6 +743,19 @@ export function App() {
 					isSwitchingModel={isSwitchingModel}
 					isSwitchingThinking={isSwitchingThinking}
 					isSending={isSending}
+				/>
+			) : null}
+
+			{projectEntryOpen ? (
+				<ProjectEntrySheet
+					deviceLabel={deviceLabel}
+					mode={projectEntryMode}
+					initialRuntimeId={
+						selectedSession?.harness.id ?? state.projects[0]?.runtimes[0]?.runtimeId ?? sessions[0]?.harness.id
+					}
+					projects={state.projects}
+					onClose={() => setProjectEntryOpen(false)}
+					onResolved={handleProjectLaunch}
 				/>
 			) : null}
 

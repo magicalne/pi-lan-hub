@@ -2,32 +2,48 @@
 
 The UI is mobile-first, dark by default, and built around a single node. The mobile experience is review-first: the chat timeline gets the screen, while prompting appears only when the user explicitly opens the bottom command sheet.
 
-In-product wording should stay mostly runtime-neutral (`agent`, `session`, `RPC`, `command`). Harness names such as `OMP` and `pi` should appear as explicit metadata in the session list, selected-session chrome, status bar, and attach/prompt safety copy.
+In-product wording should stay mostly runtime-neutral (`agent`, `session`, `RPC`, `command`). Runtime labels such as `OMP` and `pi` should appear as explicit metadata in the project drawer, selected-session chrome, status bar, and attach/prompt safety copy. Current runtime support is OMP and legacy `pi` only; other runtimes remain future extension points.
 
 ## Primary surfaces
 
-- session drawer / desktop sidebar of project tabs
+- project drawer / desktop sidebar of project rows with runtime entries
+- project-entry sheet for opening existing folders or creating a new project folder
 - chat history as the main pane
 - collapsed bottom prompt trigger for mobile review mode
 - prompt bottom sheet for attached sessions
 - dense bottom status bar
 - compact node-actions entrypoint for device-level actions such as restart
 
-## Session tabs
+## Project drawer
 
 Rules:
 
 - use project name as the main label
-- show exactly one tab per project cwd and harness
-- choose the most recently created non-archived session for that project+harness tab
-
-- show the harness label on each tab so duplicated project names remain distinguishable
-- hide archived sessions from the tab list entirely
+- show exactly one project row per canonical cwd
+- expose OMP and `pi` runtime entries beneath each project row
+- choose the most recently created non-archived session for each project+runtime entry
+- keep runtime labels visible so same-project OMP / pi entries remain distinguishable
+- hide archived sessions from the drawer entirely
 - trim long names
-- active tabs are purple
-- inactive tabs are gray
-- active tabs sort first
-- then sort by session creation time
+- active runtime entries are purple
+- inactive runtime entries are gray
+- active projects sort first
+- then sort projects by the newest visible runtime-session creation time
+## Project entry
+
+Rules:
+
+- the drawer header exposes `Open project`
+- when no visible runtime session is selected, the empty state exposes `Open existing project` and `Create new project`
+- project entry uses a full-screen mobile sheet (desktop may render it as a large panel/dialog)
+- folder browsing and directory creation stay inside configured `workspaceDir`
+- copy must say the selected folder is on the node machine
+- runtime selection must remain visible before opening or creating a session
+- recent projects are grouped by project, with runtime-specific OMP / pi shortcuts
+- opening an existing folder with a visible `project + runtime` entry switches directly to that runtime session and preserves its attached/read-only state
+- opening an existing folder without a prior visible runtime entry creates a new saved session there and auto-attaches
+- creating a new folder creates the directory only, then starts a fresh attached session there
+- success returns the user to the normal chat surface with the correct project row and runtime entry selected
 
 ## Chat history
 
@@ -86,6 +102,7 @@ Rules:
 ## Mobile behavior
 
 - session sidebar becomes a drawer
+- project entry becomes a full-screen sheet from the drawer or empty state
 - prompt composer becomes a bottom sheet
 - the default state prioritizes reading session messages
 - no core-screen horizontal scrolling

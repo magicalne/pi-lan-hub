@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { defaultDataDir, ensureDir } from "@pi-lan-hub/shared";
 import { maybeWaitForRestartParent } from "./restart-controller.ts";
 
@@ -31,7 +31,8 @@ Usage:
   pi-lan-hub-launcher [options]
 
 Options:
-  --repo-root <path>         Repo checkout that contains node_modules and apps/
+  --repo-root <path>         Dev checkout that contains node_modules and apps/
+  --config <path>            Explicit node config file (default: ~/.config/pi-lan-hub/config.toml)
   --data-dir <path>          Config/data directory for this launcher instance
   --host <host>              Node host to bind (default: 0.0.0.0)
   --port <port>              Node port (default: 8347)
@@ -67,6 +68,10 @@ function numberFlag(flags: Map<string, string | boolean>, key: string, fallback:
 	return value;
 }
 
+function resolveFlagPath(value: string | undefined, cwd: string): string | undefined {
+	return value ? resolve(cwd, value) : undefined;
+}
+
 function prependPath(existing: string | undefined, commandPath?: string): string | undefined {
 	if (!commandPath) return existing;
 	const commandDir = dirname(commandPath);
@@ -83,24 +88,70 @@ function applyRuntimePath(nodeCommand?: string) {
 	}
 }
 
-function repoRootFromFlags(flags: Map<string, string | boolean>): string {
-	return stringFlag(flags, "repo-root") ?? process.cwd();
+function packageDirFromRoot(root: string): string {
+	return join(root, "node_modules", "@oh-my-pi", "pi-coding-agent");
+}
+
+function releaseWebDir(root: string): string {
+	return join(root, "web");
+}
+
+function devWebDir(root: string): string {
+	return join(root, "apps", "web", "dist");
+}
+
+function hasPackagedReleaseLayout(root: string): boolean {
+	return existsSync(packageDirFromRoot(root)) && existsSync(releaseWebDir(root));
+}
+
+function hasDevCheckoutLayout(root: string): boolean {
+	return existsSync(packageDirFromRoot(root)) && existsSync(devWebDir(root));
+}
+
+function compiledLauncherRoot(execPath = process.execPath, importMetaUrl = import.meta.url): string | undefined {
+	if (!isCompiledLauncher(importMetaUrl)) return undefined;
+	let candidate = dirname(realpathSync(execPath));
+	while (true) {
+		if (hasPackagedReleaseLayout(candidate) || hasDevCheckoutLayout(candidate)) {
+			return candidate;
+		}
+		const parent = dirname(candidate);
+		if (parent === candidate) {
+			return undefined;
+		}
+		candidate = parent;
+	}
+}
+
+export function launcherRootFromFlags(
+	flags: Map<string, string | boolean>,
+	options: { cwd?: string; execPath?: string; importMetaUrl?: string } = {},
+): string {
+	const cwd = options.cwd ?? process.cwd();
+	const explicit = resolveFlagPath(stringFlag(flags, "repo-root"), cwd);
+	if (explicit) return explicit;
+	const inferredRoot = compiledLauncherRoot(options.execPath, options.importMetaUrl);
+	if (inferredRoot) return inferredRoot;
+	return cwd;
 }
 
 function serviceDataDir(serviceName: string): string {
 	return ensureDir(join(defaultDataDir(), "services", serviceName));
 }
 
-function dataDirFromFlags(flags: Map<string, string | boolean>, serviceName: string): string {
-	return ensureDir(stringFlag(flags, "data-dir") ?? serviceDataDir(serviceName));
+function dataDirFromFlags(flags: Map<string, string | boolean>, serviceName: string, cwd: string): string {
+	return ensureDir(resolveFlagPath(stringFlag(flags, "data-dir"), cwd) ?? serviceDataDir(serviceName));
 }
 
 function hostFromFlags(flags: Map<string, string | boolean>): string {
 	return stringFlag(flags, "host") ?? "0.0.0.0";
 }
 
-function webDistFromFlags(flags: Map<string, string | boolean>, repoRoot: string): string {
-	return stringFlag(flags, "web-dist") ?? join(repoRoot, "apps/web/dist");
+function webDistFromFlags(flags: Map<string, string | boolean>, root: string, cwd: string): string {
+	const explicit = resolveFlagPath(stringFlag(flags, "web-dist"), cwd);
+	if (explicit) return explicit;
+	if (existsSync(releaseWebDir(root))) return releaseWebDir(root);
+	return devWebDir(root);
 }
 
 function isCompiledLauncher(importMetaUrl: string): boolean {
@@ -124,11 +175,15 @@ function syncNativeAddon(sourcePath: string, targetPath: string) {
 	copyFileSync(sourcePath, targetPath);
 }
 
-export function ensureCompiledLauncherNatives(repoRoot: string, packageDir: string, importMetaUrl = import.meta.url) {
+export function ensureCompiledLauncherNatives(
+	root: string,
+	packageDir = packageDirFromRoot(root),
+	importMetaUrl = import.meta.url,
+) {
 	if (!isCompiledLauncher(importMetaUrl)) return;
 	if (!existsSync(packageDir)) {
 		throw new Error(
-			`Compiled launcher could not find ${packageDir}. Run bun install in ${repoRoot} before starting the launcher.`,
+			`Compiled launcher could not find ${packageDir}. Package the release layout or pass --repo-root for a dev checkout.`,
 		);
 	}
 
@@ -137,9 +192,7 @@ export function ensureCompiledLauncherNatives(repoRoot: string, packageDir: stri
 	const nativeDir = join(nativesPackageDir, "native");
 	const packageJsonPath = join(nativesPackageDir, "package.json");
 	if (!existsSync(nativeDir) || !existsSync(packageJsonPath)) {
-		throw new Error(
-			`Compiled launcher could not find @oh-my-pi/pi-natives under ${repoRoot}. Run bun install before starting the launcher.`,
-		);
+		return;
 	}
 
 	const { version } = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { version?: string };
@@ -150,7 +203,7 @@ export function ensureCompiledLauncherNatives(repoRoot: string, packageDir: stri
 	const addonPrefix = `pi_natives.${process.platform}-${process.arch}`;
 	const addonFiles = readdirSync(nativeDir).filter((file) => file.startsWith(addonPrefix) && file.endsWith(".node"));
 	if (addonFiles.length === 0) {
-		throw new Error(`Compiled launcher could not find a ${addonPrefix} native addon in ${nativeDir}.`);
+		return;
 	}
 
 	const targetDir = join(nativeCacheDir(), version);
@@ -160,17 +213,18 @@ export function ensureCompiledLauncherNatives(repoRoot: string, packageDir: stri
 	}
 }
 
-async function loadNodeRuntime(repoRoot: string) {
-	const packageDir = join(repoRoot, "node_modules", "@oh-my-pi", "pi-coding-agent");
+async function loadNodeRuntime(root: string) {
+	const packageDir = packageDirFromRoot(root);
 	if (!process.env.PI_PACKAGE_DIR && existsSync(packageDir)) {
-		process.env.PI_PACKAGE_DIR = packageDir;
+		process.env.PI_PACKAGE_DIR = realpathSync(packageDir);
 	}
-	ensureCompiledLauncherNatives(repoRoot, packageDir);
+	ensureCompiledLauncherNatives(root, packageDir);
 	return import("./node-runtime.ts");
 }
 
 function nodeArgv(options: {
 	dataDir: string;
+	configPath?: string;
 	host: string;
 	port: number;
 	webDist: string;
@@ -184,8 +238,6 @@ function nodeArgv(options: {
 	const argv = [
 		"--data-dir",
 		options.dataDir,
-		"--config",
-		join(options.dataDir, "node.json"),
 		"--host",
 		options.host,
 		"--port",
@@ -193,6 +245,9 @@ function nodeArgv(options: {
 		"--web-dist",
 		options.webDist,
 	];
+	if (options.configPath) {
+		argv.push("--config", options.configPath);
+	}
 	if (options.agentCommand) {
 		argv.push("--agent-command", options.agentCommand);
 	}
@@ -216,16 +271,18 @@ function nodeArgv(options: {
 
 async function runLauncher(flags: Map<string, string | boolean>) {
 	await maybeWaitForRestartParent(flags);
-	const repoRoot = repoRootFromFlags(flags);
-	const nodeCommand = stringFlag(flags, "node-command") ?? Bun.which("node") ?? undefined;
+	const cwd = process.cwd();
+	const root = launcherRootFromFlags(flags, { cwd, execPath: process.execPath, importMetaUrl: import.meta.url });
+	const nodeCommand = resolveFlagPath(stringFlag(flags, "node-command"), cwd) ?? Bun.which("node") ?? undefined;
 	applyRuntimePath(nodeCommand);
-	const { nodeStartupLines, startNodeServerFromArgv } = await loadNodeRuntime(repoRoot);
+	const { nodeStartupLines, startNodeServerFromArgv } = await loadNodeRuntime(root);
 	const { server, config, configPath } = await startNodeServerFromArgv(
 		nodeArgv({
-			dataDir: dataDirFromFlags(flags, "stable"),
+			dataDir: dataDirFromFlags(flags, "stable", cwd),
+			configPath: resolveFlagPath(stringFlag(flags, "config"), cwd),
 			host: hostFromFlags(flags),
 			port: numberFlag(flags, "port", 8347),
-			webDist: webDistFromFlags(flags, repoRoot),
+			webDist: webDistFromFlags(flags, root, cwd),
 			agentCommand: stringFlagChoice(flags, "agent-command", "pi-command"),
 			agentDir: stringFlagChoice(flags, "agent-dir", "pi-agent-dir"),
 			label: stringFlag(flags, "label"),
@@ -234,7 +291,7 @@ async function runLauncher(flags: Map<string, string | boolean>) {
 			noRpcExtensions: flags.get("no-rpc-extensions") === true,
 		}),
 		{
-			cwd: repoRoot,
+			cwd: root,
 			restartCommand: {
 				command: process.argv[0] ?? process.execPath,
 				args: process.argv.slice(1),
@@ -244,18 +301,16 @@ async function runLauncher(flags: Map<string, string | boolean>) {
 	for (const line of nodeStartupLines(config, configPath)) {
 		console.log(line);
 	}
-	console.log(`Launcher running from ${repoRoot}`);
+	console.log(`Launcher running from ${root}`);
 
 	let shuttingDown = false;
 	const shutdown = async (exitCode = 0) => {
 		if (shuttingDown) {
-			// second Ctrl-C: force exit immediately.
 			console.error("Force exiting.");
 			process.exit(exitCode);
 		}
 		shuttingDown = true;
 		console.log("Shutting down… (press Ctrl-C again to force)");
-		// Hard timeout in case server.stop() hangs on something we don't own.
 		const forceExit = setTimeout(() => {
 			console.error("Shutdown timed out after 5s. Forcing exit.");
 			process.exit(exitCode);

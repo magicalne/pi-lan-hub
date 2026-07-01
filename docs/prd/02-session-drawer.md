@@ -18,12 +18,13 @@ A "vibing" user is scanning, not reading. They need:
 
 ## Goals
 
-- Active tab keeps the rich look (purple gradient, full metadata).
-- Inactive tabs become compact 2-line rows: project name + subtle meta.
+- The drawer header exposes a secondary `Open project` action without hiding search or session density.
+- Active project keeps the rich look (purple gradient, full metadata for the selected runtime entry).
+- Inactive project rows stay compact while still exposing runtime-specific OMP / pi entries.
 - Search input remains; loses focus ring noise.
-- Drawer has a clear close affordance and tap-outside-to-close (already in
-  place).
-- One tab per project cwd and harness (enforced by `selectSessionTabs`).
+- Drawer has a clear close affordance and tap-outside-to-close (already in place).
+- One project row per canonical cwd, with one visible runtime entry per project+runtime.
+- When no visible project/runtime entry is selected, the app should route the user into project entry instead of showing a dead-end empty state.
 
 ## Non-goals
 
@@ -34,45 +35,39 @@ A "vibing" user is scanning, not reading. They need:
 
 ```text
 ┌──────────────────────────────────┐
-│ Sessions                       × │
-│ One non-archived tab per pair   │
+│ Projects      Open project    ×  │
+│ One project row per cwd          │
 │ ┌──────────────────────────────┐ │
 │ │ 🔍  Search sessions...        │ │
 │ └──────────────────────────────┘ │
-│ ACTIVE                           │
 │ ╔══════════════════════════════╗ │
-│ ║│ api-server   OMP    attached║ │  ← purple gradient, taller
-│ ║│ OMP · feature/auth          ║ │
-│ ║│ ~/code/api-server           ║ │
+│ ║ api-server                   ║ │
+│ ║ ├ OMP   attached · 2m ago    ║ │  ← selected runtime, purple
+│ ║ └ pi    read-only · 12m ago  ║ │
 │ ╚══════════════════════════════╝ │
-│ RECENT                           │
 │ ┌──────────────────────────────┐ │
-│ │ api-server          pi  ● ro │ │  ← same project, different harness
-│ │ legacy-review · 12m ago      │ │
-│ └──────────────────────────────┘ │
-│ ┌──────────────────────────────┐ │
-│ │ mobile-app          OMP ● ro │ │
-│ │ 1h ago · ~/code/mobile-app   │ │
+│ │ mobile-app                   │ │
+│ │ └ OMP   read-only · 1h ago   │ │
 │ └──────────────────────────────┘ │
 └──────────────────────────────────┘
 ```
 
 ## Behaviour
 
-- Selected tab uses `.session-tab.selected.active-card`, expanded to 5 rows
-  of metadata (project, harness pill, control pill, branch+model, path, last activity).
-- Non-selected tabs use compact 2-row layout: title + harness/control pills +
-  meta line `sessionName · relativeTime · short path`.
-- Group headers (`ACTIVE`, `RECENT`) are tiny uppercase kickers.
-- When filtered (search non-empty), no group headers shown; flat list with
-  same compact rows.
-- Selecting closes the drawer on mobile (existing behaviour).
+- The drawer head includes a secondary `Open project` action that opens the full-screen project-entry sheet.
+- Selected project rows use `.session-tab.selected.active-card`; the selected runtime entry inside that row carries the purple active styling.
+- Non-selected project rows stay compact while still listing their runtime entries.
+- Runtime entries use title + runtime/control pills + a compact meta line such as `sessionName · relativeTime`.
+- The list stays grouped by project and active-first; filtered and unfiltered states use the same runtime-entry layout.
+- Selecting a runtime entry closes the drawer on mobile (existing behaviour).
+- When there is no visible project/runtime entry to show, the app exposes `Open existing project` and `Create new project` actions instead of a dead-end message.
 
 ## Acceptance
 
-- The first `.session-tab` is the active one and visually distinct.
-- Harness labels keep same-project tabs distinguishable in the drawer and accessible names.
-- `.session-tab` continues to apply to all rows.
-- `data-testid="session-tabs-sidebar"` continues to wrap all tabs.
-- `data-testid` `session-tab-{instanceId}` remains on each tab.
+- The first project row contains the selected runtime entry and is visually distinct.
+- Runtime labels keep same-project OMP / pi entries distinguishable in the drawer and accessible names.
+- `data-testid="session-tabs-sidebar"` continues to wrap the drawer list.
+- `data-testid` `session-tab-{instanceId}` remains on each runtime entry.
+- The drawer exposes `data-testid="open-project"` for the primary project-entry action.
+- The empty state exposes `data-testid="open-existing-project"` and `data-testid="create-project"`.
 - No horizontal scrolling at 320px viewport.

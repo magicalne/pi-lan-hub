@@ -3,6 +3,7 @@ import {
 	applyBrowserMessage,
 	createDemoState,
 	isSessionActive,
+	selectProjectSummaries,
 	selectSessionTabs,
 	truncateLabel,
 } from "@pi-lan-hub/shared";
@@ -28,7 +29,7 @@ describe("shared app state reducer", () => {
 		);
 	});
 
-	it("selects one non-archived tab per project and harness and sorts active sessions first", () => {
+	it("groups visible runtime sessions under one project and sorts active items first", () => {
 		const initial = createDemoState();
 		const tabs = selectSessionTabs(initial.sessions);
 		expect(tabs).toHaveLength(4);
@@ -40,6 +41,12 @@ describe("shared app state reducer", () => {
 			"demo-session-readonly-pi",
 			"demo-session-long-project",
 		]);
+		const projects = selectProjectSummaries(initial.sessions);
+		expect(projects).toHaveLength(3);
+		expect(projects[0]?.cwd).toBe("/Users/demo/work/mobile-app");
+		expect(
+			projects.find((project) => project.projectName === "api-server")?.runtimes.map((runtime) => runtime.runtimeId),
+		).toEqual(["omp", "pi"]);
 	});
 
 	it("truncates long session tab labels", () => {

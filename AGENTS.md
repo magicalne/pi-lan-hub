@@ -6,11 +6,10 @@
 
 Run one node on each Mac you care about.
 There is **no central hub server** anymore.
-Each node serves its own API + web UI and reads the local session folders for the configured harness set.
-
-OMP is the default harness.
-A single node may browse multiple local harness homes on the same Mac, starting with OMP and legacy `pi`.
-Attachments and prompt control must use the selected session's own RPC runtime.
+Each node serves its own API + web UI and reads the local session folders for the configured runtime set.
+Current runtime support is OMP and legacy `pi` only; Codex / Claude Code remain future extension points.
+A single node may browse both local runtime homes on the same Mac under one project-first UI.
+Attachments and prompt control must use the selected runtime session's own RPC runtime.
 
 ## Read this first
 
@@ -36,9 +35,11 @@ If implementation decisions drift from the plan, update the docs in the same cha
 Keep these rules unless the plan is intentionally revised:
 
 - Topology: **one node per Mac**, no hub.
-- Runtime model: one node may project multiple local harness catalogs, but control must stay scoped to the selected session's harness runtime/home.
+- Runtime model: one node may project both configured OMP and legacy `pi` session catalogs, but control must stay scoped to the selected session's runtime/home.
+- Project identity: one visible project per canonical cwd, with runtime-specific OMP / pi entries beneath it.
 - Primary read paths: local harness session folders, defaulting to `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`, read via official session APIs and JSONL parsing only.
 - Primary control path: node-owned harness RPC subprocesses, default `omp --mode rpc` for OMP sessions and `pi --mode rpc` for legacy `pi` sessions, attached explicitly for control.
+- Project-entry browse/create flows are scoped to configured `workspaceDir` on that node.
 - Do **not** write to agent session JSONL files directly.
 - Persisted session JSONL is the source of truth for saved history and metadata.
 - RPC events from the attached agent subprocess are the source of truth for live state only while a session is attached.
@@ -48,6 +49,7 @@ Keep these rules unless the plan is intentionally revised:
 
 - Do **not** write to agent session JSONL files.
 - Remote prompting must use the configured agent RPC command, not direct JSONL writes.
+- Project-entry browse/create requests must stay inside configured `workspaceDir`.
 - Read-only vs attached state must be obvious in the UI before a prompt is sent.
 - Any takeover risk must be surfaced plainly in the UI.
 - Keep the node server small and direct; do not reintroduce hub-style aggregation layers.
@@ -77,12 +79,17 @@ The UI should remain:
 
 Important UX expectations:
 
-- left sidebar of session tabs
-- exactly one visible tab per project cwd and harness
-- choose the most recently created **non-archived** session for that project+harness tab
-- hide archived sessions from the tab list entirely
-- active tabs tinted purple, inactive tabs gray
-- active tabs first, then sort by session creation time
+- left sidebar of project rows
+- exactly one visible project row per canonical cwd
+- each project row exposes runtime-specific OMP / pi entries beneath it
+- choose the most recently created **non-archived** session for each project+runtime entry
+- hide archived sessions from the project list entirely
+- active runtime entries tinted purple, inactive runtime entries gray
+- active projects first, then sort by the newest visible runtime-session creation time
+- drawer-level `Open project` entrypoint plus empty-state `Open existing project` / `Create new project` actions
+- project entry uses a full-screen mobile sheet and makes it explicit that folder selection happens on the node machine
+- existing-folder project entry reuses the current visible `project + runtime` entry when present; otherwise it creates and auto-attaches a new runtime session there
+- new-project v1 is directory creation plus session start only
 - chat history as the main surface
 - markdown rendering with readable code blocks
 - user messages visually distinct from assistant/tool/system entries
@@ -106,9 +113,8 @@ Expected root commands:
 - `bun run verify`
 
 When touching specific areas:
-
 - protocol/state changes -> update schemas, fixtures, and unit tests
-- node/session-folder/RPC flows -> update integration tests
+- node/session-folder/RPC/project-entry flows -> update integration tests
 - UI changes -> update browser tests and mobile-oriented fixture/demo behavior
 - tmux helpers -> keep isolated tmux smoke tests on a dedicated socket only
 
