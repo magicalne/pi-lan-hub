@@ -110,6 +110,7 @@ Rules:
 - touch targets remain comfortable
 - reconnect state should be visible after node/websocket interruption and recover automatically without requiring a manual page refresh
 - when remote restart is supported, the UI should expose an explicit restart confirmation sheet and let the automatic reconnect path recover the session list after the brief downtime
+- conversation-strip is hidden on mobile (the app header carries project identity); it remains on desktop for in-pane cwd/branch context
 - prefer DOM-verifiable structure over screenshot-only styling assertions
 
 Implementation lives in `apps/web/src/`.

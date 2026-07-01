@@ -1,0 +1,24 @@
+/* Design tokens: color, surface, and shadow scale. Consumed by every other sheet. */
+:root {
+	color-scheme: dark;
+	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	background: #090a0d;
+	color: #f1f3f7;
+	--bg: #090a0d;
+	--bg-soft: #0d0f14;
+	--surface: #111217;
+	--surface-2: #181a22;
+	--surface-3: #20232d;
+	--border: rgba(255, 255, 255, 0.09);
+	--border-strong: rgba(255, 255, 255, 0.15);
+	--text: #f1f3f7;
+	--text-muted: #a0a6b5;
+	--text-dim: #6f7585;
+	--purple: #8b5cf6;
+	--purple-soft: rgba(139, 92, 246, 0.18);
+	--purple-strong: #a78bfa;
+	--green: #34d399;
+	--amber: #fbbf24;
+	--red: #f87171;
+	--shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.52);
+}

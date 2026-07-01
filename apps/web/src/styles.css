@@ -1,88 +1,7 @@
-:root {
-	color-scheme: dark;
-	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-	background: #090a0d;
-	color: #f1f3f7;
-	--bg: #090a0d;
-	--bg-soft: #0d0f14;
-	--surface: #111217;
-	--surface-2: #181a22;
-	--surface-3: #20232d;
-	--border: rgba(255, 255, 255, 0.09);
-	--border-strong: rgba(255, 255, 255, 0.15);
-	--text: #f1f3f7;
-	--text-muted: #a0a6b5;
-	--text-dim: #6f7585;
-	--purple: #8b5cf6;
-	--purple-soft: rgba(139, 92, 246, 0.18);
-	--purple-strong: #a78bfa;
-	--green: #34d399;
-	--amber: #fbbf24;
-	--red: #f87171;
-	--shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.52);
-}
-
-html,
-body,
-#root {
-	height: 100%;
-}
-
-* {
-	box-sizing: border-box;
-}
-
-body {
-	margin: 0;
-	min-height: 100%;
-	background: radial-gradient(circle at 10% -10%, rgba(139, 92, 246, 0.2), transparent 28%),
-		radial-gradient(circle at 100% 0%, rgba(52, 211, 153, 0.08), transparent 26%),
-		linear-gradient(180deg, #090a0d 0%, #0d1017 100%);
-	overflow: hidden;
-}
-
-button,
-input,
-textarea {
-	font: inherit;
-}
-
-button {
-	cursor: pointer;
-}
-
-button:disabled {
-	cursor: not-allowed;
-	opacity: 0.56;
-}
-
-input,
-textarea {
-	color: inherit;
-}
-
-a {
-	color: #c4b5fd;
-}
-
-pre,
-code,
-.mono {
-	font-family: "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
-}
-
-.sr-only {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border: 0;
-}
-
+/*
+ * Component + layout rules. Design tokens live in tokens.css; element resets
+ * and global utilities live in base.css. Both are imported before this sheet.
+ */
 .app-shell {
 	height: 100dvh;
 	min-height: 100dvh;
@@ -1630,9 +1549,14 @@ textarea {
 	}
 
 	.topbar-status {
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 4px;
+		flex-direction: row;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.app-kicker,
+	.header-meta {
+		display: none;
 	}
 
 	.topbar-status .status-pill {
@@ -1667,8 +1591,7 @@ textarea {
 	}
 
 	.conversation-strip {
-		margin: 8px 8px 0;
-		padding: 9px 10px;
+		display: none;
 	}
 
 	.conversation-title-row h2 {
@@ -1688,8 +1611,6 @@ textarea {
 		padding: 12px;
 		border-radius: 17px;
 	}
-
-	/* user messages now full-width like all other messages */
 
 	.message-markdown {
 		font-size: 0.91rem;
