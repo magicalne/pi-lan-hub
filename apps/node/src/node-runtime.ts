@@ -1,12 +1,14 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	NodeConfigSchema,
+	applyNodeConfigOverrides,
 	defaultDataDir,
 	ensureDir,
+	legacyNodeConfigPath,
 	nodeConfigPath,
-	readJsonFile,
-	writeJsonFile,
+	readNodeConfigFile,
+	writeNodeConfigFile,
 } from "@pi-lan-hub/shared";
 import { type RestartCommand, createSelfRestartLifecycle, maybeWaitForRestartParent } from "./restart-controller.ts";
 
@@ -37,51 +39,69 @@ function stringArg(args: NodeCliArgMap, key: string, legacyKey?: string): string
 	return typeof legacy === "string" ? String(legacy) : undefined;
 }
 
+function numberArg(args: NodeCliArgMap, key: string): number | undefined {
+	const value = args.get(key);
+	return typeof value === "string" ? Number(value) : undefined;
+}
+
+function resolveConfigPaths(args: NodeCliArgMap, cwd: string, dataDir: string) {
+	const explicitConfigPath = stringArg(args, "config");
+	if (explicitConfigPath) {
+		const resolved = resolve(cwd, explicitConfigPath);
+		return { configPath: resolved, readPath: resolved };
+	}
+	const preferredPath = nodeConfigPath();
+	if (existsSync(preferredPath)) {
+		return { configPath: preferredPath, readPath: preferredPath };
+	}
+	const legacyPath = legacyNodeConfigPath(dataDir);
+	return {
+		configPath: preferredPath,
+		readPath: existsSync(legacyPath) ? legacyPath : undefined,
+	};
+}
+
 export function resolveNodeConfigFromArgs(args: NodeCliArgMap, options: { cwd?: string; hostname?: string } = {}) {
 	const cwd = options.cwd ?? process.cwd();
 	const hostname = options.hostname ?? Bun.env.HOSTNAME;
-	const dataDir = ensureDir(typeof args.get("data-dir") === "string" ? String(args.get("data-dir")) : defaultDataDir());
-	const configPath = typeof args.get("config") === "string" ? String(args.get("config")) : nodeConfigPath(dataDir);
-	const agentDir = stringArg(args, "agent-dir", "pi-agent-dir");
-	const agentCommand = stringArg(args, "agent-command", "pi-command");
-
-	if (!existsSync(configPath)) {
-		const defaultConfig = NodeConfigSchema.parse({
-			deviceId: crypto.randomUUID(),
-			host: typeof args.get("host") === "string" ? String(args.get("host")) : "0.0.0.0",
-			port: typeof args.get("port") === "string" ? Number(args.get("port")) : 8347,
-			label: typeof args.get("label") === "string" ? String(args.get("label")) : hostname,
-			allowPrivateOnly: args.get("allow-public") !== true,
-			dataDir,
-			webDistDir: join(cwd, "apps/web/dist"),
-			agentDir,
-			agentCommand: agentCommand ?? "omp",
-			rpcLoadExtensions: args.get("no-rpc-extensions") !== true,
-			pollIntervalMs: typeof args.get("poll-interval-ms") === "string" ? Number(args.get("poll-interval-ms")) : 2000,
-			terminalHistoryLines: 2000,
-		});
-		writeJsonFile(configPath, defaultConfig);
-	}
-
-	const fileConfig = readJsonFile(configPath, NodeConfigSchema);
-	const config = NodeConfigSchema.parse({
-		...fileConfig,
-		host: typeof args.get("host") === "string" ? String(args.get("host")) : fileConfig.host,
-		port: typeof args.get("port") === "string" ? Number(args.get("port")) : fileConfig.port,
-		label: typeof args.get("label") === "string" ? String(args.get("label")) : fileConfig.label,
-		allowPrivateOnly: args.get("allow-public") === true ? false : fileConfig.allowPrivateOnly,
-		webDistDir:
-			typeof args.get("web-dist") === "string"
-				? String(args.get("web-dist"))
-				: (fileConfig.webDistDir ?? join(cwd, "apps/web/dist")),
-		agentDir: agentDir ?? fileConfig.agentDir,
-		agentCommand: agentCommand ?? fileConfig.agentCommand,
-		rpcLoadExtensions: args.get("no-rpc-extensions") === true ? false : (fileConfig.rpcLoadExtensions ?? true),
-		pollIntervalMs:
-			typeof args.get("poll-interval-ms") === "string"
-				? Number(args.get("poll-interval-ms"))
-				: fileConfig.pollIntervalMs,
+	const dataDir = ensureDir(
+		typeof args.get("data-dir") === "string" ? resolve(cwd, String(args.get("data-dir"))) : defaultDataDir(),
+	);
+	const webDistDir =
+		typeof args.get("web-dist") === "string" ? resolve(cwd, String(args.get("web-dist"))) : join(cwd, "apps/web/dist");
+	const { configPath, readPath } = resolveConfigPaths(args, cwd, dataDir);
+	const fileConfig = readPath
+		? readNodeConfigFile(readPath, {
+				dataDir,
+				webDistDir,
+			})
+		: NodeConfigSchema.parse({
+				deviceId: crypto.randomUUID(),
+				host: stringArg(args, "host") ?? "0.0.0.0",
+				port: numberArg(args, "port") ?? 8347,
+				label: stringArg(args, "label") ?? hostname,
+				allowPrivateOnly: args.get("allow-public") !== true,
+				dataDir,
+				webDistDir,
+				rpcLoadExtensions: args.get("no-rpc-extensions") !== true,
+				pollIntervalMs: numberArg(args, "poll-interval-ms") ?? 2000,
+				terminalHistoryLines: 2000,
+			});
+	const config = applyNodeConfigOverrides(fileConfig, {
+		host: stringArg(args, "host"),
+		port: numberArg(args, "port"),
+		label: stringArg(args, "label"),
+		allowPrivateOnly: args.get("allow-public") === true ? false : undefined,
+		dataDir,
+		webDistDir,
+		agentDir: stringArg(args, "agent-dir", "pi-agent-dir"),
+		agentCommand: stringArg(args, "agent-command", "pi-command"),
+		rpcLoadExtensions: args.get("no-rpc-extensions") === true ? false : undefined,
+		pollIntervalMs: numberArg(args, "poll-interval-ms"),
 	});
+	if (!existsSync(configPath) || readPath !== configPath) {
+		writeNodeConfigFile(configPath, config);
+	}
 	return { config, configPath };
 }
 
@@ -96,7 +116,7 @@ export async function startNodeServerFromArgv(
 	const { createNodeServer } = await import("./server.ts");
 	const server = await createNodeServer({ config, lifecycle });
 	await server.start();
-	writeJsonFile(configPath, config);
+	writeNodeConfigFile(configPath, config);
 	return { server, config, configPath };
 }
 

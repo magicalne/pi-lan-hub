@@ -19,7 +19,7 @@ WebSocket messages use versioned envelopes:
 
 ## Primary browser messages
 
-- `bootstrap` — includes device list, visible sessions, cached timelines, and commands; HTTP and websocket bootstrap use the same projected tab view and may include `meta.canRestart` when remote restart is supported
+- `bootstrap` — includes device list, visible projects, cached timelines for concrete runtime sessions, and commands; HTTP and websocket bootstrap use the same project-first view and may include `meta.canRestart` when remote restart is supported
 - `device.upsert`
 - `session.upsert`
 - `session.remove`
@@ -30,10 +30,16 @@ WebSocket messages use versioned envelopes:
 
 ## HTTP surfaces
 
-- `GET /api/bootstrap` — browser bootstrap state projected to one visible tab session per project cwd and harness, excluding archived sessions
-- `GET /api/sessions` — one visible tab session per project cwd and harness, excluding archived sessions
+- `GET /api/bootstrap` — browser bootstrap state projected to one visible project per canonical cwd, with runtime-specific OMP / pi entries for the latest non-archived sessions
+- `GET /api/sessions` — one visible project per canonical cwd with runtime-specific entries for the latest non-archived sessions
+- `GET /api/projects/entry` — returns `workspaceDir`, supported runtimes, and recent projects grouped by project inside that workspace scope
+- `GET /api/projects/browse?path=...` — lists child directories within `workspaceDir`; escaping the workspace root is rejected
+- `POST /api/projects/open` — validates an existing directory, reuses the current visible `project + runtime` entry when present, otherwise creates and attaches a fresh saved runtime session there
+- `POST /api/projects/create` — creates a new directory inside `workspaceDir`, starts a fresh saved runtime session there, and auto-attaches
 
-`SessionRecord` payloads include a `harness` object with:
+`bootstrap` and `GET /api/sessions` return project-first summaries. Each project summary is keyed by canonical `cwd`, sorted by the newest visible runtime session in that project, and contains distinct OMP / pi runtime entries that each point at one concrete visible session without merging control state or timelines.
+
+Concrete session payloads continue to include a `harness` object with:
 
 - `id` — stable harness identifier such as `omp` or `pi`
 - `label` — UI-facing harness label such as `OMP` or `pi`
@@ -66,6 +72,52 @@ Successful responses return `202 Accepted`:
 { "ok": true, "restarting": true }
 ```
 
+## Project entry
+
+Project entry is scoped to the node's configured `workspaceDir`.
+
+`GET /api/projects/entry` returns:
+
+- `workspaceDir`
+- `runtimes[]` with stable `id` + UI `label`
+- `recentProjects[]` grouped by project, each with runtime-specific entries for the latest visible session per runtime inside that workspace scope
+
+`GET /api/projects/browse?path=...` returns:
+
+- `workspaceDir`
+- `currentPath`
+- optional `parentPath`
+- `directories[]` entries with `name` and absolute `path`
+
+`POST /api/projects/open` accepts:
+
+```json
+{ "runtimeId": "omp", "cwd": "/Users/you/Workspace/api-server" }
+```
+
+Behavior:
+
+- existing visible `project + runtime` entry → return that session detail unchanged with `created: false`
+- unseen `project + runtime` entry → create a saved session, attach it, and return session detail with `created: true`
+
+`POST /api/projects/create` accepts:
+
+```json
+{
+  "runtimeId": "omp",
+  "parentPath": "/Users/you/Workspace/client-work",
+  "projectName": "onboarding-portal"
+}
+```
+
+Behavior:
+
+- creates the directory inside `workspaceDir`
+- creates a saved session there
+- auto-attaches it
+- returns the resulting session detail with `created: true`
+
+Both project-entry POST routes return the same detail shape as `GET /api/sessions/:id`, plus a top-level `created` boolean so the browser can distinguish reused vs newly-created sessions.
 ## Session helpers
 
 `GET /api/sessions/:id/helpers` returns helper data for the attached session. Read-only sessions return `requiresAttach: true` and empty helper arrays.

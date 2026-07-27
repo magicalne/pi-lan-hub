@@ -1,52 +1,53 @@
 import type { PromptMode, SessionHelpers, SessionRecord, ThinkingLevel } from "@pi-lan-hub/protocol";
-import { formatThinkingLevelLabel, sessionPrimaryStatus } from "@pi-lan-hub/shared/browser";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { formatThinkingLevelLabel } from "@pi-lan-hub/shared/browser";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UiActionResult } from "../api.ts";
-import { defaultMode, modeDescription, statusClass } from "../format.ts";
 import { HelperSelectionDialog } from "./HelperSelectionDialog.tsx";
 import { ModelSelectorDialog } from "./ModelSelectorDialog.tsx";
 import { ThinkingSelectorDialog } from "./ThinkingSelectorDialog.tsx";
 
 type HelperDialog = "commands" | "skills" | null;
 
-interface PromptSheetProps {
+interface ComposerProps {
 	session: SessionRecord;
 	helpers: SessionHelpers;
-	onClose: () => void;
+	focusSignal: number;
+	isSending: boolean;
+	isStopping: boolean;
+	isDetaching: boolean;
+	isSwitchingModel: boolean;
+	isSwitchingThinking: boolean;
 	onSend: (text: string, mode: PromptMode) => Promise<UiActionResult>;
 	onStop: () => Promise<UiActionResult>;
 	onDetach: () => Promise<UiActionResult>;
 	onModelChange: (provider: string, modelId: string) => Promise<UiActionResult>;
 	onThinkingLevelChange: (level: ThinkingLevel) => Promise<UiActionResult>;
-	isStopping: boolean;
-	isDetaching: boolean;
-	isSwitchingModel: boolean;
-	isSwitchingThinking: boolean;
-	isSending: boolean;
 }
 
-export function PromptSheet({
+export function Composer({
 	session,
 	helpers,
-	onClose,
+	focusSignal,
+	isSending,
+	isStopping,
+	isDetaching,
+	isSwitchingModel,
+	isSwitchingThinking,
 	onSend,
 	onStop,
 	onDetach,
 	onModelChange,
 	onThinkingLevelChange,
-	isStopping,
-	isDetaching,
-	isSwitchingModel,
-	isSwitchingThinking,
-	isSending,
-}: PromptSheetProps) {
+}: ComposerProps) {
 	const [draft, setDraft] = useState("");
-	const [mode, setMode] = useState<PromptMode>(defaultMode(session));
+	const [queueMode, setQueueMode] = useState<"steer" | "followUp">("steer");
 	const [helperDialog, setHelperDialog] = useState<HelperDialog>(null);
 	const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
 	const [thinkingSelectorOpen, setThinkingSelectorOpen] = useState(false);
 	const [localError, setLocalError] = useState<string>();
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const busy = session.isStreaming;
+
 	const selectedHelperModel = helpers.models.find((helperModel) => helperModel.selected);
 	const selectedModelValue = session.model
 		? session.model
@@ -57,7 +58,12 @@ export function PromptSheet({
 		(helperModel) => `${helperModel.provider}/${helperModel.modelId}` === selectedModelValue,
 	)?.label;
 	const selectedThinkingLabel = formatThinkingLevelLabel(session.thinkingLevel ?? helpers.thinkingLevels[0]);
-	const primaryStatus = sessionPrimaryStatus(session);
+
+	const placeholder = !busy
+		? "Message the agent…"
+		: queueMode === "steer"
+			? "Steer the running agent…"
+			: "Queue a follow-up…";
 
 	const commandSections = useMemo(
 		() => [
@@ -108,22 +114,39 @@ export function PromptSheet({
 		[helpers.skills],
 	);
 
+	// Grow the textarea with content up to four rows, then scroll internally.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: draft is an intentional re-run trigger; the resize reads scrollHeight, not the value.
+	useEffect(() => {
+		const textarea = textareaRef.current;
+		if (!textarea) return;
+		textarea.style.height = "0px";
+		textarea.style.height = `${Math.min(textarea.scrollHeight, 112)}px`;
+	}, [draft]);
+
+	// Focus after an explicit attach-and-prompt flow.
+	useEffect(() => {
+		if (focusSignal > 0) {
+			textareaRef.current?.focus();
+		}
+	}, [focusSignal]);
+
 	function appendHelper(insertText: string) {
 		setDraft((current) => (current.trim() ? `${current.trimEnd()} ${insertText}` : insertText));
 		setHelperDialog(null);
+		textareaRef.current?.focus();
 	}
 
-	async function handleSend() {
+	const handleSend = useCallback(async () => {
 		if (!draft.trim()) return;
 		setLocalError(undefined);
-		const result = await onSend(draft, mode);
+		const result = await onSend(draft, busy ? queueMode : "normal");
 		if (!result.ok) {
 			setLocalError(result.error);
 			return;
 		}
 		setDraft("");
 		setHelperDialog(null);
-	}
+	}, [busy, draft, onSend, queueMode]);
 
 	async function handleStop() {
 		setLocalError(undefined);
@@ -162,144 +185,129 @@ export function PromptSheet({
 	}
 
 	return (
-		<div className="sheet-layer" data-testid="prompt-sheet">
-			<button type="button" className="sheet-backdrop" onClick={onClose} aria-label="Close prompt sheet" />
-			<section className="prompt-sheet" aria-label="Prompt composer">
-				<div className="sheet-handle" aria-hidden="true" />
-				<div className="sheet-head">
-					<div>
-						<div className="sheet-kicker">
-							{session.harness.label} · {session.controlState === "attached" ? "Attached" : "Read-only"}
-						</div>
-						<h2>{session.isStreaming ? "Steer agent" : "New prompt"}</h2>
-					</div>
-					<div className="sheet-head-actions">
-						<button
-							type="button"
-							className="helper-chip"
-							onClick={() => void handleDetach()}
-							disabled={isDetaching}
-							data-testid="detach-session"
-						>
-							{isDetaching ? "Detaching…" : "Detach"}
-						</button>
-						<button type="button" className="icon-button" onClick={onClose} aria-label="Close prompt sheet">
-							×
-						</button>
-					</div>
-				</div>
+		<div className="composer">
+			<div className="composer-tools">
+				<button
+					type="button"
+					className="helper-chip"
+					onClick={() => setHelperDialog("commands")}
+					data-testid="commands-trigger"
+				>
+					/ Commands
+				</button>
+				<button
+					type="button"
+					className="helper-chip"
+					onClick={() => setHelperDialog("skills")}
+					data-testid="skills-trigger"
+				>
+					Skills
+				</button>
+				<button
+					type="button"
+					className="helper-chip"
+					onClick={() => setModelSelectorOpen(true)}
+					data-testid="model-trigger"
+				>
+					{selectedModelLabel ?? session.model ?? "Model"}
+				</button>
+				<button
+					type="button"
+					className="helper-chip"
+					onClick={() => setThinkingSelectorOpen(true)}
+					data-testid="thinking-trigger"
+					disabled={helpers.thinkingLevels.length === 0}
+				>
+					{selectedThinkingLabel}
+				</button>
+				<button
+					type="button"
+					className="helper-chip"
+					onClick={() => void handleDetach()}
+					disabled={isDetaching}
+					data-testid="detach-session"
+				>
+					{isDetaching ? "Detaching…" : "Detach"}
+				</button>
+			</div>
 
-				<div className="safety-card">
-					<span className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
-					<span>
-						Prompts are sent through {session.harness.label} RPC mode, matching the terminal control path. Stop or steer
-						a busy loop before taking over.
-					</span>
-				</div>
-
-				<div className="mode-row" role="tablist" aria-label="Prompt mode">
+			{busy ? (
+				<div className="mode-row composer-mode" role="tablist" aria-label="Prompt mode while agent is busy">
 					<button
 						type="button"
-						className={mode === "normal" ? "mode active" : "mode"}
-						onClick={() => setMode("normal")}
+						role="tab"
+						aria-selected={queueMode === "steer"}
+						className={queueMode === "steer" ? "mode active" : "mode"}
+						onClick={() => setQueueMode("steer")}
 					>
-						Normal
-					</button>
-					<button type="button" className={mode === "steer" ? "mode active" : "mode"} onClick={() => setMode("steer")}>
 						Steer
 					</button>
 					<button
 						type="button"
-						className={mode === "followUp" ? "mode active" : "mode"}
-						onClick={() => setMode("followUp")}
+						role="tab"
+						aria-selected={queueMode === "followUp"}
+						className={queueMode === "followUp" ? "mode active" : "mode"}
+						onClick={() => setQueueMode("followUp")}
 					>
 						Follow-up
 					</button>
 				</div>
-				<div className="mode-description">{modeDescription(mode)}</div>
+			) : null}
 
+			<div className="composer-row">
 				<textarea
 					ref={textareaRef}
+					rows={1}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
-					placeholder="Ask agent to inspect, refactor, verify, or continue..."
+					onKeyDown={(event) => {
+						if (event.key === "Enter" && !event.shiftKey) {
+							event.preventDefault();
+							void handleSend();
+						}
+					}}
+					placeholder={placeholder}
+					aria-label="Prompt the agent"
 					data-testid="composer-input"
 				/>
-
-				<div className="sheet-tools">
+				<button
+					type="button"
+					className="primary-button composer-send"
+					onClick={() => void handleSend()}
+					disabled={!draft.trim() || isSending}
+					aria-label={isSending ? "Sending prompt" : "Send prompt"}
+					data-testid="composer-send"
+				>
+					{isSending ? "…" : "↑"}
+				</button>
+				{busy ? (
 					<button
 						type="button"
-						className="helper-chip helper-chip-model"
-						onClick={() => setHelperDialog("commands")}
-						data-testid="commands-trigger"
+						className="icon-button stop-icon"
+						onClick={() => void handleStop()}
+						disabled={isStopping}
+						data-testid="composer-stop"
+						aria-label="Stop agent"
+						title={isStopping ? "Stopping…" : "Stop"}
 					>
-						/ Commands
+						⏻
 					</button>
-					<button
-						type="button"
-						className="helper-chip helper-chip-model"
-						onClick={() => setHelperDialog("skills")}
-						data-testid="skills-trigger"
-					>
-						Skills
-					</button>
-					<button
-						type="button"
-						className="helper-chip helper-chip-model"
-						onClick={() => setModelSelectorOpen(true)}
-						data-testid="model-trigger"
-					>
-						{selectedModelLabel ?? session.model ?? "Model"}
-					</button>
-					<button
-						type="button"
-						className="helper-chip helper-chip-model"
-						onClick={() => setThinkingSelectorOpen(true)}
-						data-testid="thinking-trigger"
-						disabled={helpers.thinkingLevels.length === 0}
-					>
-						{selectedThinkingLabel}
-					</button>
-					{session.isStreaming ? (
-						<button
-							type="button"
-							className="helper-chip danger"
-							onClick={() => void handleStop()}
-							disabled={isStopping}
-							data-testid="sheet-stop"
-						>
-							{isStopping ? "Stopping…" : "Stop"}
-						</button>
-					) : null}
-				</div>
-
-				<div className="sheet-actions">
-					<button
-						type="button"
-						className="primary-button send-button"
-						onClick={() => void handleSend()}
-						disabled={!draft.trim() || isSending}
-						data-testid="composer-send"
-					>
-						{isSending ? "Sending…" : "Send ↑"}
-					</button>
-				</div>
-				{localError ? (
-					<div className="error-banner" data-testid="prompt-sheet-error">
-						{localError}
-					</div>
 				) : null}
-			</section>
+			</div>
+
+			{localError ? (
+				<div className="error-banner composer-error" data-testid="composer-error">
+					{localError}
+				</div>
+			) : null}
+
 			{helperDialog === "commands" ? (
 				<HelperSelectionDialog
 					dataTestId="commands-selector-dialog"
 					ariaLabel="Choose command helper"
 					closeLabel="Close commands selector"
-					kicker="Command helpers"
 					title="Slash commands"
-					description="Browse native agent commands, prompt templates, and extension commands with the same full-screen picker style as model selection."
-					leadTitle="Command insertion"
-					leadDescription="Selecting a helper inserts its slash command into the composer draft instead of sending it immediately."
+					description="Insert a command into your draft."
 					searchPlaceholder="Search native commands, slash commands, or extensions..."
 					sections={commandSections}
 					onClose={() => setHelperDialog(null)}
@@ -311,11 +319,8 @@ export function PromptSheet({
 					dataTestId="skills-selector-dialog"
 					ariaLabel="Choose skill helper"
 					closeLabel="Close skills selector"
-					kicker="Skill helpers"
 					title="Skills"
-					description="Browse installed skills in the same mobile-friendly full-screen picker used for models and thinking levels."
-					leadTitle="Skill insertion"
-					leadDescription="Selecting a skill inserts its /skill command into the draft so you can adjust or send it when ready."
+					description="Insert a skill into your draft."
 					searchPlaceholder="Search skills by name or description..."
 					sections={skillSections}
 					onClose={() => setHelperDialog(null)}

@@ -1,0 +1,128 @@
+{
+	"session": {
+		"sessionInstanceId": "file__macbook-1__L1VzZXJzL2RlbW8vLm9tcC9hZ2VudC9zZXNzaW9ucy9hcGktc2VydmVyL3Nlc3MtMS5qc29ubA",
+		"agentRuntimeId": "rpc::/Users/demo/.omp/agent/sessions/api-server/sess-1.jsonl",
+		"deviceId": "macbook-1",
+		"harness": {
+			"id": "omp",
+			"label": "OMP"
+		},
+		"cwd": "/Users/demo/work/api-server",
+		"projectName": "api-server",
+		"sessionId": "sess-1",
+		"sessionFile": "/Users/demo/.omp/agent/sessions/api-server/sess-1.jsonl",
+		"sessionName": "feature/refactor-auth",
+		"archived": false,
+		"model": "openai/gpt-5.4",
+		"thinkingLevel": "high",
+		"isStreaming": false,
+		"queueSteerCount": 0,
+		"queueFollowUpCount": 0,
+		"queueStateSource": "authoritative",
+		"controlState": "attached",
+		"capabilities": {
+			"fileBacked": true,
+			"sdkAttached": false,
+			"rpcAttached": true,
+			"readOnly": false,
+			"promptControl": true,
+			"liveEvents": true,
+			"structured": true,
+			"degraded": false
+		},
+		"metrics": {
+			"userMessages": 4,
+			"assistantMessages": 4,
+			"toolExecutions": 1,
+			"totalMessages": 9,
+			"inputTokens": 82000,
+			"outputTokens": 11200,
+			"cacheReadTokens": 0,
+			"cacheWriteTokens": 0,
+			"totalTokens": 93200,
+			"estimatedCostUsd": 0,
+			"contextTokens": 22000,
+			"contextWindow": 400000,
+			"contextPercent": 5.5,
+			"contextRemaining": 378000,
+			"gitBranch": "feature/refactor-auth"
+		},
+		"createdAt": 1710000000000,
+		"modifiedAt": 1710000000001,
+		"lastEventAt": 1710000000001,
+		"status": "attached",
+		"source": "rpc",
+		"lastPreview": "Ready",
+		"warnings": []
+	},
+	"timeline": [
+		{
+			"id": "u1",
+			"sessionInstanceId": "file__macbook-1__L1VzZXJzL2RlbW8vLm9tcC9hZ2VudC9zZXNzaW9ucy9hcGktc2VydmVyL3Nlc3MtMS5qc29ubA",
+			"ts": 1710000000000,
+			"kind": "user_message",
+			"role": "user",
+			"text": "Summarize the auth refactor.",
+			"status": "done",
+			"partial": false
+		}
+	],
+	"helpers": {
+		"models": [
+			{
+				"provider": "openai",
+				"modelId": "gpt-5.4",
+				"label": "GPT-5.4",
+				"contextWindow": 400000,
+				"reasoning": true,
+				"selected": true,
+				"selectable": true,
+				"settingsRef": "openai/gpt-5.4"
+			},
+			{
+				"provider": "deepseek",
+				"modelId": "deepseek-v4-pro",
+				"label": "deepseek-v4-pro",
+				"reasoning": false,
+				"selected": false,
+				"selectable": false,
+				"settingsRef": "deepseek/deepseek-v4-pro",
+				"unavailableReason": "Listed in settings.json but not found in the current runtime model registry."
+			}
+		],
+		"thinkingLevels": ["off", "minimal", "low", "medium", "high"],
+		"nativeCommands": [
+			{
+				"name": "new",
+				"description": "Start a fresh agent session in the current project.",
+				"insertText": "/new ",
+				"requiresIdle": true,
+				"changesSession": true
+			},
+			{
+				"name": "compact",
+				"description": "Manually compact conversation context, optionally with focus instructions.",
+				"insertText": "/compact ",
+				"argumentHint": "[instructions]",
+				"requiresIdle": true,
+				"changesSession": false
+			}
+		],
+		"slashCommands": [
+			{
+				"name": "review",
+				"description": "Review current changes",
+				"insertText": "/review "
+			}
+		],
+		"skills": [
+			{
+				"name": "browser-tools",
+				"description": "Interactive browser automation",
+				"insertText": "/skill:browser-tools "
+			}
+		],
+		"requiresAttach": false
+	},
+	"created": true
+}

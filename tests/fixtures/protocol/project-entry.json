@@ -1,0 +1,45 @@
+{
+	"workspaceDir": "/Users/demo/Workspace",
+	"runtimes": [
+		{
+			"id": "omp",
+			"label": "OMP"
+		},
+		{
+			"id": "pi",
+			"label": "pi"
+		}
+	],
+	"recentProjects": [
+		{
+			"cwd": "/Users/demo/Workspace/api-server",
+			"projectName": "api-server",
+			"createdAt": 1710000001000,
+			"lastActivityAt": 1710000001000,
+			"runtimes": [
+				{
+					"runtimeId": "omp",
+					"label": "OMP",
+					"sessionInstanceId": "file__macbook-1__api-server-omp",
+					"sessionName": "feature/refactor-auth",
+					"controlState": "read-only",
+					"status": "available",
+					"isStreaming": false,
+					"createdAt": 1710000000000,
+					"lastActivityAt": 1710000000001
+				},
+				{
+					"runtimeId": "pi",
+					"label": "pi",
+					"sessionInstanceId": "file__macbook-1__api-server-pi",
+					"sessionName": "legacy-review",
+					"controlState": "attached",
+					"status": "attached",
+					"isStreaming": false,
+					"createdAt": 1710000001000,
+					"lastActivityAt": 1710000001000
+				}
+			]
+		}
+	]
+}

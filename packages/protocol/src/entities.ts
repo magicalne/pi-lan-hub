@@ -203,8 +203,32 @@ export const SessionDetailSchema = z.object({
 });
 export type SessionDetail = z.infer<typeof SessionDetailSchema>;
 
+export const ProjectRuntimeSchema = z.object({
+	runtimeId: z.string().min(1),
+	label: z.string().min(1),
+	sessionInstanceId: z.string(),
+	sessionName: z.string().optional(),
+	controlState: SessionControlStateSchema,
+	status: SessionStatusSchema,
+	isStreaming: z.boolean().default(false),
+	createdAt: z.number().int().nonnegative().default(0),
+	lastActivityAt: z.number().int().nonnegative().default(0),
+	lastPreview: z.string().optional(),
+});
+export type ProjectRuntimeSummary = z.infer<typeof ProjectRuntimeSchema>;
+
+export const ProjectSummarySchema = z.object({
+	cwd: z.string().min(1),
+	projectName: z.string().min(1),
+	createdAt: z.number().int().nonnegative().default(0),
+	lastActivityAt: z.number().int().nonnegative().default(0),
+	runtimes: z.array(ProjectRuntimeSchema).default([]),
+});
+export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
 export const BootstrapStateSchema = z.object({
 	devices: z.array(DeviceSchema),
+	projects: z.array(ProjectSummarySchema).default([]),
 	sessions: z.array(SessionSchema),
 	timelines: z.record(z.string(), z.array(TimelineItemSchema)),
 	commands: z.record(z.string(), CommandRecordSchema),

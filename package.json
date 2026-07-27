@@ -9,6 +9,7 @@
 		"build": "bun run build:web && bun run build:launcher",
 		"build:web": "bun run --cwd apps/web build",
 		"build:launcher": "bun build --compile apps/node/src/launcher.ts --outfile apps/node/dist/pi-lan-hub-launcher",
+		"build:release": "bun run build && bun run scripts/build-release.ts",
 		"dev:node": "bun run apps/node/src/cli.ts",
 		"dev:web": "bun run --cwd apps/web dev",
 		"doctor": "bun run scripts/doctor.ts",

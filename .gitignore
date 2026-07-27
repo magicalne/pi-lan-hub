@@ -14,4 +14,5 @@ apps/web/dist
 apps/hub/dist
 apps/node/dist
 packages/protocol/dist
+dist
 packages/shared/dist

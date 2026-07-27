@@ -1,0 +1,15 @@
+{
+	"workspaceDir": "/Users/demo/Workspace",
+	"currentPath": "/Users/demo/Workspace/client-work",
+	"parentPath": "/Users/demo/Workspace",
+	"directories": [
+		{
+			"name": "api-server",
+			"path": "/Users/demo/Workspace/client-work/api-server"
+		},
+		{
+			"name": "mobile-app",
+			"path": "/Users/demo/Workspace/client-work/mobile-app"
+		}
+	]
+}

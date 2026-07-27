@@ -3,11 +3,14 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import {
 	AttachSessionRequestSchema,
+	CreateProjectRequestSchema,
+	OpenProjectRequestSchema,
+	ProjectBrowseQuerySchema,
 	PromptRequestSchema,
 	SetSessionModelRequestSchema,
 	SetSessionThinkingLevelRequestSchema,
 } from "@pi-lan-hub/protocol";
-import { type NodeConfig, projectBrowserState, selectSessionTabs } from "@pi-lan-hub/shared";
+import { type NodeConfig, projectBrowserState, selectProjectSummaries } from "@pi-lan-hub/shared";
 import fastify from "fastify";
 import { ForbiddenError, messageForError, statusCodeForError } from "./errors.ts";
 import type { NodeServerLifecycle } from "./restart-controller.ts";
@@ -95,7 +98,7 @@ export async function createNodeServer({ config, serviceDependencies, lifecycle 
 		name: "pi-lan-hub-node",
 		version: "0.1.0",
 		time: Date.now(),
-		sessions: selectSessionTabs(service.state.sessions).length,
+		sessions: selectProjectSummaries(service.state.sessions).length,
 		attached: service.state.sessions.filter((session) => session.controlState === "attached").length,
 		device: service.state.devices[0] ?? null,
 		canRestart: Boolean(lifecycle?.canRestart),
@@ -105,8 +108,48 @@ export async function createNodeServer({ config, serviceDependencies, lifecycle 
 		return runBrowserRoute(request, reply, async () => projectBrowserState(service.state), 403);
 	});
 
+	app.get("/api/projects/entry", async (request, reply) => {
+		return runBrowserRoute(request, reply, async () => await service.getProjectEntry(), 403);
+	});
+
+	app.get("/api/projects/browse", async (request, reply) => {
+		return runBrowserRoute(
+			request,
+			reply,
+			async () => {
+				const query = ProjectBrowseQuerySchema.parse(request.query ?? {});
+				return await service.browseProjects(query.path);
+			},
+			400,
+		);
+	});
+
+	app.post("/api/projects/open", async (request, reply) => {
+		return runBrowserRoute(
+			request,
+			reply,
+			async () => {
+				const body = OpenProjectRequestSchema.parse(request.body ?? {});
+				return await service.openProject(body.runtimeId, body.cwd);
+			},
+			400,
+		);
+	});
+
+	app.post("/api/projects/create", async (request, reply) => {
+		return runBrowserRoute(
+			request,
+			reply,
+			async () => {
+				const body = CreateProjectRequestSchema.parse(request.body ?? {});
+				return await service.createProject(body.runtimeId, body.parentPath, body.projectName);
+			},
+			400,
+		);
+	});
+
 	app.get("/api/sessions", async (request, reply) => {
-		return runBrowserRoute(request, reply, () => selectSessionTabs(service.state.sessions), 403);
+		return runBrowserRoute(request, reply, () => selectProjectSummaries(service.state.sessions), 403);
 	});
 
 	app.get("/api/sessions/:id", async (request, reply) => {

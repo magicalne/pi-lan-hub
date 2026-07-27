@@ -1,7 +1,7 @@
 import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionHelpers } from "@pi-lan-hub/protocol";
-import { ensureDir } from "@pi-lan-hub/shared";
+import { NodeConfigSchema, ensureDir } from "@pi-lan-hub/shared";
 import { createNodeServer } from "../../apps/node/src/server.ts";
 import { seedPiSession, waitFor } from "../helpers.ts";
 
@@ -9,47 +9,52 @@ const dataDir = join(process.cwd(), ".tmp", "e2e-node-data");
 const harnessRoot = join(process.cwd(), ".tmp", "e2e-node-harnesses");
 const ompAgentDir = join(harnessRoot, ".omp", "agent");
 const piAgentDir = join(harnessRoot, ".pi", "agent");
-const mobileProjectDir = "/tmp/e2e/mobile-app";
-const apiProjectDir = "/tmp/e2e/api-server";
-const longProjectDir = "/tmp/e2e/super-long-project-name-for-mobile-testing";
+const workspaceRoot = "/tmp/e2e";
+const mobileProjectDir = join(workspaceRoot, "mobile-app");
+const apiProjectDir = join(workspaceRoot, "api-server");
+const longProjectDir = join(workspaceRoot, "super-long-project-name-for-mobile-testing");
+const freshProjectDir = join(workspaceRoot, "fresh-project");
 await rm(dataDir, { recursive: true, force: true });
 await rm(harnessRoot, { recursive: true, force: true });
+await rm(workspaceRoot, { recursive: true, force: true });
 ensureDir(dataDir);
 ensureDir(ompAgentDir);
 ensureDir(piAgentDir);
+ensureDir(workspaceRoot);
 ensureDir(mobileProjectDir);
 ensureDir(apiProjectDir);
 ensureDir(longProjectDir);
+ensureDir(freshProjectDir);
 
 const mobileSessionFile = await seedPiSession({
 	agentDir: ompAgentDir,
-	cwd: "/tmp/e2e/mobile-app",
+	cwd: mobileProjectDir,
 	sessionName: "push-flow",
 	userText: "Investigate why push registration fails after reinstall.",
 	assistantText: "Initial mobile session seeded.",
 });
 const apiSessionFile = await seedPiSession({
 	agentDir: ompAgentDir,
-	cwd: "/tmp/e2e/api-server",
+	cwd: apiProjectDir,
 	sessionName: "auth-refactor",
 	userText: "Summarize the auth refactor.",
 	assistantText: "Seeded auth refactor session.",
 });
 const piApiSessionFile = await seedPiSession({
 	agentDir: piAgentDir,
-	cwd: "/tmp/e2e/api-server",
+	cwd: apiProjectDir,
 	sessionName: "legacy-review",
 	assistantText: "Legacy pi session seeded.",
 });
 const archivedSessionFile = await seedPiSession({
 	agentDir: ompAgentDir,
-	cwd: "/tmp/e2e/api-server",
+	cwd: apiProjectDir,
 	sessionName: "archive/older-run",
 	assistantText: "Archived api-server session.",
 });
 const longProjectSessionFile = await seedPiSession({
 	agentDir: ompAgentDir,
-	cwd: "/tmp/e2e/super-long-project-name-for-mobile-testing",
+	cwd: longProjectDir,
 	sessionName: "mobile polish",
 	assistantText: "Long project session.",
 });
@@ -81,20 +86,21 @@ function metrics(branch: string, contextWindow = 200000) {
 let restartRequests = 0;
 
 const server = await createNodeServer({
-	config: {
+	config: NodeConfigSchema.parse({
 		deviceId: "demo-node",
 		host: "127.0.0.1",
 		port: 18447,
 		label: "Demo Mac",
 		allowPrivateOnly: false,
 		dataDir,
+		workspaceDir: workspaceRoot,
 		agentDir: ompAgentDir,
 		agentCommand: "omp",
 		webDistDir: join(process.cwd(), "apps/web/dist"),
 		rpcLoadExtensions: false,
 		pollIntervalMs: 10_000,
 		terminalHistoryLines: 50,
-	},
+	}),
 	lifecycle: {
 		canRestart: true,
 		async requestRestart() {

@@ -30,18 +30,22 @@ After this overhaul a phone user can:
 1. Open the app and immediately see the most recent project's chat.
 2. Glance at status (project, harness, branch, control state, model, context %) in one
    visual sweep — without parsing a long line of `· · ·` separators.
-3. Switch project+harness tabs in two thumb taps via a left drawer.
-4. Tell at a glance which messages are theirs vs the agent's vs a tool call.
-5. Compose, steer, or attach using a single bottom pill that expands into a
+3. Open an existing project or create a new folder from the drawer without leaving the
+   phone.
+4. Switch projects and OMP / pi runtime entries in two thumb taps via a left drawer.
+5. Tell at a glance which messages are theirs vs the agent's vs a tool call.
+6. Compose, steer, or attach using a single bottom pill that expands into a
    reachable sheet.
-6. Know when the agent is thinking (live indicator, not just a "streaming"
+7. Know when the agent is thinking (live indicator, not just a "streaming"
    pill).
-7. Trust the safety story: read-only sessions never look like editable ones,
+8. Trust the safety story: read-only sessions never look like editable ones,
    and attach takes an explicit, well-explained step.
 
 ## Scope
 
 In-scope (this PRD batch):
+Current runtime support in this batch is OMP and legacy `pi` only.
+
 
 - App shell and top navigation (PRD 01)
 - Session drawer (PRD 02)
@@ -49,13 +53,13 @@ In-scope (this PRD batch):
 - Bottom dock + status bar (PRD 04)
 - Prompt sheet & helper panels, including supported native agent command dispatch through the existing prompt route (PRD 05)
 - Attach/takeover safety & read-only states (PRD 06)
+- Project entry + session creation (PRD 07)
 
 Out of scope:
 
-- Cross-Mac aggregation or hub features (architecturally out per `PLAN.md`).
-- Terminal mirroring.
-- Auth/token flows.
-- New backend endpoints. Native agent command support must reuse the existing prompt route and agent RPC subprocess control path.
+- Cross-Mac aggregation or hub features (architecturally out per `AGENTS.md`).
+- Project scaffolding, templates, or language presets.
+- Runtime expansion beyond OMP and legacy `pi` in the project-first drawer (for example Codex / Claude Code).
 
 ## Design principles
 
@@ -148,6 +152,7 @@ Desktop (≥ 900px)
 | C14 | HelperChips + HelperPanel  | 05  |
 | C15 | AttachConfirmation         | 06  |
 | C16 | ReadOnlyBanner             | 06  |
+| C17 | ProjectEntrySheet / DirectoryPicker | 07  |
 
 ## Success criteria
 
@@ -157,5 +162,7 @@ Desktop (≥ 900px)
   are theirs vs the assistant's.
 - Status bar communicates project, control state, context %, and model with
   visual separators not just middots, in one line, no horizontal scrolling.
-- All existing Playwright tests in `tests/e2e/app.spec.ts` pass unmodified.
+- A phone user can open an existing folder or create a new project folder inside
+  `workspaceDir` and land on the correct project row and runtime entry.
+- All Playwright tests in `tests/e2e/app.spec.ts` pass.
 - Lint + typecheck + unit + integration + e2e suites green.

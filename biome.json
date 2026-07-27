@@ -28,6 +28,6 @@
 		}
 	},
 	"files": {
-		"ignore": ["dist", "coverage", "node_modules", "apps/web/dist", "playwright-report", "test-results"]
+		"ignore": ["dist", "coverage", "node_modules", "apps/web/dist", "playwright-report", "test-results", ".pi"]
 	}
 }

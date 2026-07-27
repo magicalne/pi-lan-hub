@@ -2,6 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "highlight.js/styles/github-dark.css";
 import { App } from "./App.tsx";
+import "./tokens.css";
+import "./base.css";
 import "./styles.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

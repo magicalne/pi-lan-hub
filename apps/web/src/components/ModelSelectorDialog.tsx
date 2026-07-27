@@ -40,9 +40,8 @@ export function ModelSelectorDialog({
 			dataTestId="model-selector-dialog"
 			ariaLabel="Choose model"
 			closeLabel="Close model selector"
-			kicker="Model selection"
 			title="Models from settings.json"
-			description="Large touch targets, full-screen browsing, and clear disabled reasons for unavailable models."
+			description="Unavailable settings entries stay visible but cannot be selected."
 			query={query}
 			onQueryChange={setQuery}
 			searchPlaceholder="Search models, providers, or settings refs..."
@@ -52,8 +51,7 @@ export function ModelSelectorDialog({
 				selectedModel ? (
 					<div className="model-current-card">
 						<div className="model-current-top">
-							<span className="model-current-kicker">Current session model</span>
-							<span className="status-pill purple">selected</span>
+							<span className="section-label">Current session model</span>
 						</div>
 						<div className="model-current-title">{selectedModel.label}</div>
 						<div className="model-current-meta mono">
@@ -63,8 +61,7 @@ export function ModelSelectorDialog({
 				) : currentModelOutsideList ? (
 					<div className="model-current-card dimmed">
 						<div className="model-current-top">
-							<span className="model-current-kicker">Current session model</span>
-							<span className="status-pill amber">outside settings list</span>
+							<span className="section-label">Current session model</span>
 						</div>
 						<div className="model-current-title">{currentModelLabel}</div>
 						<div className="model-current-meta">This session is using a model that is not listed in settings.json.</div>
@@ -89,9 +86,7 @@ export function ModelSelectorDialog({
 						>
 							<div className="model-option-top">
 								<span className="model-provider-pill">{model.provider}</span>
-								<span className={`status-pill ${model.selected ? "purple" : "gray"}`}>
-									{model.selected ? "selected" : "tap to switch"}
-								</span>
+								{model.selected ? <span className="model-option-check">✓ Selected</span> : null}
 							</div>
 							<div className="model-option-title">{model.label}</div>
 							<div className="model-option-subtitle mono">{value}</div>
@@ -117,7 +112,7 @@ export function ModelSelectorDialog({
 					>
 						<div className="model-option-top">
 							<span className="model-provider-pill">{model.provider}</span>
-							<span className="status-pill amber">unavailable</span>
+							<span className="model-option-hint warn">unavailable</span>
 						</div>
 						<div className="model-option-title">{model.label}</div>
 						<div className="model-option-subtitle mono">

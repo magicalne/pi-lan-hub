@@ -7,6 +7,7 @@ import {
 	HelperInsertSchema,
 	ModelOptionSchema,
 	PROTOCOL_VERSION,
+	ProjectSummarySchema,
 	PromptModeSchema,
 	SessionCapabilitiesSchema,
 	SessionControlStateSchema,
@@ -173,6 +174,58 @@ export const SetSessionThinkingLevelRequestSchema = z.object({
 	level: ThinkingLevelSchema,
 });
 export type SetSessionThinkingLevelRequest = z.infer<typeof SetSessionThinkingLevelRequestSchema>;
+
+export const ProjectDirectorySchema = z.object({
+	name: z.string().min(1),
+	path: z.string().min(1),
+});
+export type ProjectDirectory = z.infer<typeof ProjectDirectorySchema>;
+
+export const ProjectEntryRecentProjectSchema = ProjectSummarySchema;
+export type ProjectEntryRecentProject = z.infer<typeof ProjectEntryRecentProjectSchema>;
+
+export const ProjectBrowseQuerySchema = z.object({
+	path: z.string().optional(),
+});
+export type ProjectBrowseQuery = z.infer<typeof ProjectBrowseQuerySchema>;
+
+export const OpenProjectRequestSchema = z.object({
+	runtimeId: z.string().min(1),
+	cwd: z.string().min(1),
+});
+export type OpenProjectRequest = z.infer<typeof OpenProjectRequestSchema>;
+
+export const CreateProjectRequestSchema = z.object({
+	runtimeId: z.string().min(1),
+	parentPath: z.string().min(1),
+	projectName: z.string().min(1),
+});
+export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
+
+export const ProjectEntryResponseSchema = z.object({
+	workspaceDir: z.string().min(1),
+	runtimes: z.array(
+		z.object({
+			id: z.string().min(1),
+			label: z.string().min(1),
+		}),
+	),
+	recentProjects: z.array(ProjectEntryRecentProjectSchema).default([]),
+});
+export type ProjectEntryResponse = z.infer<typeof ProjectEntryResponseSchema>;
+
+export const ProjectBrowseResponseSchema = z.object({
+	workspaceDir: z.string().min(1),
+	currentPath: z.string().min(1),
+	parentPath: z.string().min(1).optional(),
+	directories: z.array(ProjectDirectorySchema).default([]),
+});
+export type ProjectBrowseResponse = z.infer<typeof ProjectBrowseResponseSchema>;
+
+export const ProjectLaunchResponseSchema = SessionDetailSchema.extend({
+	created: z.boolean(),
+});
+export type ProjectLaunchResponse = z.infer<typeof ProjectLaunchResponseSchema>;
 
 export const SessionHelpersResponseSchema = SessionHelpersSchema;
 export type SessionHelpersResponse = z.infer<typeof SessionHelpersResponseSchema>;

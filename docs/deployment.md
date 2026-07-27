@@ -2,15 +2,38 @@
 
 ## Node
 
-Run one node on each Mac that hosts OMP or other supported agent work:
+Run one node on each Mac that hosts OMP or legacy `pi` work:
 
 ```bash
 bun run dev:node
 ```
 
-Default config path:
+Preferred config path:
 
-- `~/Library/Application Support/pi-lan-hub/node.json`
+- `$XDG_CONFIG_HOME/pi-lan-hub/config.toml`
+- fallback `~/.config/pi-lan-hub/config.toml`
+- legacy JSON config locations remain readable as compatibility fallbacks
+
+Project-entry workspace root:
+
+- `[workspace].root` scopes `Open project` browsing and `Create new project`
+- default root is the user's home directory; set it to a narrower projects root when possible
+
+Example `config.toml` fragment:
+
+```toml
+[workspace]
+root = "/Users/you/Workspace"
+
+[runtimes.omp]
+command = "/opt/homebrew/bin/omp"
+home = "/Users/you/.omp/agent"
+default = true
+
+[runtimes.pi]
+command = "/opt/homebrew/bin/pi"
+home = "/Users/you/.pi/agent"
+```
 
 Typical browser URL:
 
@@ -19,58 +42,61 @@ Typical browser URL:
 
 Important behavior:
 
-- reads local sessions from the configured primary harness folder and its side-by-side peers when present, default `~/.omp/agent/sessions/` plus legacy `~/.pi/agent/sessions/`
+- reads local sessions from the configured OMP / pi runtime homes
+- groups visible sessions by canonical project cwd while keeping OMP / pi runtime entries distinct
 - serves the web UI directly
-- attaches harness RPC control only when requested, using the selected session's own harness runtime
-- keeps all control actions scoped to the selected session's harness
+- attaches RPC control only when requested, using the selected session's own runtime
+- limits project-entry browse/create flows to configured `workspaceDir`
 
 Optional testing override:
 
-- `--agent-dir <path>` points the node at an alternate primary harness directory for isolated testing
+- `--agent-dir <path>` points the node at an alternate runtime home for isolated testing
 
 ## Runtime selection
 
-OMP is the default runtime.
+Current runtime support is OMP and legacy `pi` only.
 
-- default command: `omp`
-- default agent home: `~/.omp/agent`
-- legacy `pi` sessions are auto-discovered when `~/.pi/agent` sits alongside the configured OMP home
-- if you still need legacy `pi` as the primary harness, pass `--agent-command "$(which pi)" --agent-dir ~/.pi/agent`
-- legacy aliases `--pi-command` and `--pi-agent-dir` remain accepted during the transition
-- run multiple nodes only when you need isolated non-sibling harness homes or separate LAN endpoints
+- preferred file config declares `[runtimes.omp]` and optionally `[runtimes.pi]`
+- CLI flags still override file config
+- legacy JSON config plus `--agent-command` / `--agent-dir` and `--pi-*` aliases remain accepted during the transition
+- run multiple nodes only when you need isolated non-sibling runtime homes or separate LAN endpoints
 
 ## Binary launcher
 
-Build the production web UI plus the compiled launcher binary:
+Build a relocatable release layout:
 
 ```bash
-bun run build
+bun run build:release
 ```
 
-Output binary:
+Release output:
 
-- `apps/node/dist/pi-lan-hub-launcher`
+- `dist/release/pi-lan-hub-launcher`
+- `dist/release/web`
+- `dist/release/node_modules/@oh-my-pi/pi-coding-agent`
+- `dist/release/node_modules/@oh-my-pi/pi-natives`
 
-Run the stable long-running service:
+Run the unpacked release directly from its folder:
 
 ```bash
-./apps/node/dist/pi-lan-hub-launcher \
-  --repo-root "$PWD" \
+./dist/release/pi-lan-hub-launcher \
   --port 8347 \
-  --agent-command "$(which omp)" \
-  --node-command "$(which node)"
+  --agent-command "$(which omp)"
 ```
 
-On first start, the compiled launcher stages the matching `@oh-my-pi/pi-natives` addon from the checkout under `--repo-root` into `~/.omp/natives/<version>/`, so keep `bun install` current in that repo before launching it.
-
-This binary is the stable daily-use entrypoint.
-When you want to roll out an update, build a new binary and restart it.
+The launcher resolves packaged web assets and runtime payloads relative to its own directory, so normal release usage does not require `--repo-root`.
+For development-only launches from a checkout, the compiled launcher can infer the checkout root from its own build output; use `--repo-root <path>` to override that detection or when running a copied dev binary.
 
 When the node is running from the CLI or launcher entrypoint, the web UI can also request a restart of that process on the same port. This is intended for trusted-LAN use from a phone when terminal access is inconvenient.
 
+This binary is the stable daily-use entrypoint.
+When you want to roll out an update, build a new release layout and restart it.
+
+
 ### Useful launcher flags
 
-- `--repo-root <path>` - checkout containing `node_modules` and `apps/`
+- `--repo-root <path>` - development-only checkout containing fallback `node_modules` and `apps/`
+- `--config <path>` - explicit node config file; default is the preferred TOML path under `~/.config` / `$XDG_CONFIG_HOME`
 - `--data-dir <path>` - isolated config/data dir for that launcher instance
 - `--host <host>` - bind host, default `0.0.0.0`
 - `--port <port>` - node port
@@ -94,7 +120,7 @@ If `omp` is installed somewhere unusual, pass `--agent-command /absolute/path/to
 
 If that `omp` entrypoint is a Node script using `#!/usr/bin/env node`, also pass `--node-command /absolute/path/to/node` so the launcher can resolve Node even outside your interactive shell setup.
 
-If you are still targeting legacy `pi`, point `--agent-command` and `--agent-dir` at the legacy install and session home instead of changing the node UI behavior.
+If you are still targeting legacy `pi`, point `--agent-command` and `--agent-dir` at the legacy install and session home instead of changing the project-first node UI behavior.
 
 ### Service data directories
 

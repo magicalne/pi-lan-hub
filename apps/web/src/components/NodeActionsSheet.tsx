@@ -17,10 +17,7 @@ export function NodeActionsSheet({
 			<section className="prompt-sheet compact-sheet" aria-label="Node actions">
 				<div className="sheet-handle" aria-hidden="true" />
 				<div className="sheet-head">
-					<div>
-						<div className="sheet-kicker">Node actions</div>
-						<h2>Restart this node?</h2>
-					</div>
+					<h2>Restart this node?</h2>
 					<button type="button" className="icon-button" onClick={onClose} aria-label="Close node actions">
 						×
 					</button>

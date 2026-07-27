@@ -1,5 +1,12 @@
 import type { Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
-import type { SessionRecord, TimelineItem } from "@pi-lan-hub/protocol";
+import type { ProjectRuntimeSummary, ProjectSummary, SessionRecord, TimelineItem } from "@pi-lan-hub/protocol";
+
+const RUNTIME_SORT_ORDER = new Map([
+	["omp", 0],
+	["pi", 1],
+]);
+const ACTIVE_SESSION_WINDOW_MS = 15 * 60_000;
+const ARCHIVED_SESSION_NAME_PATTERN = /^(archive|archived)[/:]/i;
 
 export function projectNameFromCwd(cwd: string): string {
 	const parts = cwd.split("/").filter(Boolean);
@@ -20,11 +27,12 @@ export function truncateLabel(value: string, max = 22): string {
 	return `${value.slice(0, Math.max(1, max - 1))}…`;
 }
 
-const ACTIVE_SESSION_WINDOW_MS = 15 * 60_000;
-const ARCHIVED_SESSION_NAME_PATTERN = /^(archive|archived)[/:]/i;
-
-function sessionActivityTs(session: SessionRecord): number {
+export function sessionActivityTs(session: SessionRecord): number {
 	return Math.max(session.lastEventAt ?? 0, session.modifiedAt ?? 0);
+}
+
+export function sessionVisibleTs(session: SessionRecord): number {
+	return Math.max(session.lastEventAt ?? 0, session.modifiedAt ?? 0, session.createdAt ?? 0);
 }
 
 function compareSessionRecency(a: SessionRecord, b: SessionRecord): number {
@@ -77,6 +85,84 @@ export function selectSessionTabs(sessions: SessionRecord[], now = Date.now()): 
 	}
 
 	return sortSessionTabs([...latestVisibleByProject.values()], now);
+}
+
+function compareProjectRuntimeSummary(a: ProjectRuntimeSummary, b: ProjectRuntimeSummary): number {
+	const runtimeDiff =
+		(RUNTIME_SORT_ORDER.get(a.runtimeId) ?? Number.MAX_SAFE_INTEGER) -
+		(RUNTIME_SORT_ORDER.get(b.runtimeId) ?? Number.MAX_SAFE_INTEGER);
+	if (runtimeDiff !== 0) return runtimeDiff;
+	const createdDiff = b.createdAt - a.createdAt;
+	if (createdDiff !== 0) return createdDiff;
+	return a.runtimeId.localeCompare(b.runtimeId);
+}
+
+function toProjectRuntimeSummary(session: SessionRecord): ProjectRuntimeSummary {
+	return {
+		runtimeId: session.harness.id,
+		label: session.harness.label,
+		sessionInstanceId: session.sessionInstanceId,
+		sessionName: session.sessionName,
+		controlState: session.controlState,
+		status: session.status,
+		isStreaming: session.isStreaming,
+		createdAt: session.createdAt ?? 0,
+		lastActivityAt: sessionVisibleTs(session),
+		lastPreview: session.lastPreview,
+	};
+}
+
+export function selectProjectSummaries(sessions: SessionRecord[], now = Date.now()): ProjectSummary[] {
+	const visibleSessions = selectSessionTabs(sessions, now);
+	const projects = new Map<
+		string,
+		{
+			project: ProjectSummary;
+			active: boolean;
+		}
+	>();
+
+	for (const session of visibleSessions) {
+		const projectKey = session.cwd;
+		const runtime = toProjectRuntimeSummary(session);
+		const existing = projects.get(projectKey);
+		if (!existing) {
+			projects.set(projectKey, {
+				project: {
+					cwd: session.cwd,
+					projectName: session.projectName || projectNameFromCwd(session.cwd),
+					createdAt: session.createdAt ?? 0,
+					lastActivityAt: runtime.lastActivityAt,
+					runtimes: [runtime],
+				},
+				active: isSessionActive(session, now),
+			});
+			continue;
+		}
+		existing.project.runtimes.push(runtime);
+		existing.project.createdAt = Math.max(existing.project.createdAt, session.createdAt ?? 0);
+		existing.project.lastActivityAt = Math.max(existing.project.lastActivityAt, runtime.lastActivityAt);
+		existing.active = existing.active || isSessionActive(session, now);
+	}
+
+	return [...projects.values()]
+		.map(({ project, active }) => ({
+			project: {
+				...project,
+				runtimes: [...project.runtimes].sort(compareProjectRuntimeSummary),
+			},
+			active,
+		}))
+		.sort((a, b) => {
+			const activeDiff = Number(b.active) - Number(a.active);
+			if (activeDiff !== 0) return activeDiff;
+			const activityDiff = b.project.lastActivityAt - a.project.lastActivityAt;
+			if (activityDiff !== 0) return activityDiff;
+			const createdDiff = b.project.createdAt - a.project.createdAt;
+			if (createdDiff !== 0) return createdDiff;
+			return a.project.cwd.localeCompare(b.project.cwd);
+		})
+		.map(({ project }) => project);
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape matching requires ESC and BEL ranges.
