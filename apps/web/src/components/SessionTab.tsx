@@ -41,7 +41,6 @@ export function SessionTab({
 						<span className="session-tab-title">{truncateLabel(project.projectName, 22)}</span>
 						{selectedSession ? <span className="project-tab-path">{abbreviatePath(project.cwd, 3)}</span> : null}
 					</div>
-					{selectedRuntime ? <span className="status-pill small purple">{selectedRuntime.label}</span> : null}
 				</div>
 				<div className="project-runtime-list">
 					{project.runtimes.map((runtime) => {
@@ -58,8 +57,8 @@ export function SessionTab({
 								aria-label={`${project.projectName} ${runtime.label} ${runtime.sessionName ?? "session"}`}
 							>
 								<span className="project-runtime-top">
-									<span className="badge session-tab-harness">{runtime.label}</span>
-									<span className={`status-pill small ${statusClass(status)}`}>{status}</span>
+									<span className="session-tab-harness">{runtime.label}</span>
+									<span className={`signal ${statusClass(status)}`}>{status}</span>
 								</span>
 								<span className="project-runtime-meta">
 									{[runtime.sessionName ?? "session", relativeTime(runtime.lastActivityAt)].join(" · ")}

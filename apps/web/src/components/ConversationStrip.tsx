@@ -15,18 +15,12 @@ export function ConversationStrip({ session, projectName, primaryStatus, badges 
 			<div className="conversation-title-block">
 				<div className="conversation-title-row">
 					<h2>{session.sessionName ?? projectName ?? session.projectName}</h2>
-					<span className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
+					<span className={`signal ${statusClass(primaryStatus)}`}>{primaryStatus}</span>
 				</div>
 				<div className="conversation-subtitle">
 					{session.harness.label} · {abbreviatePath(session.cwd, 4)}
 				</div>
-				<div className="badge-row">
-					{badges.map((badge) => (
-						<span key={badge} className="badge">
-							{badge}
-						</span>
-					))}
-				</div>
+				{badges.length ? <div className="badge-row">{badges.join(" · ")}</div> : null}
 			</div>
 		</section>
 	);

@@ -1,67 +1,87 @@
-import type { SessionRecord } from "@pi-lan-hub/protocol";
+import type { PromptMode, SessionHelpers, SessionRecord, ThinkingLevel } from "@pi-lan-hub/protocol";
+import type { UiActionResult } from "../api.ts";
+import { Composer } from "./Composer.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 
 interface BottomDockProps {
 	session: SessionRecord;
+	helpers: SessionHelpers;
 	canRestartNode: boolean;
+	focusSignal: number;
+	isSending: boolean;
 	isStopping: boolean;
+	isDetaching: boolean;
+	isSwitchingModel: boolean;
+	isSwitchingThinking: boolean;
 	errorMessage?: string;
 	onOpenNodeActions: () => void;
-	onPromptTrigger: () => void;
-	onStop: () => void;
+	onAttachRequest: () => void;
+	onSend: (text: string, mode: PromptMode) => Promise<UiActionResult>;
+	onStop: () => Promise<UiActionResult>;
+	onDetach: () => Promise<UiActionResult>;
+	onModelChange: (provider: string, modelId: string) => Promise<UiActionResult>;
+	onThinkingLevelChange: (level: ThinkingLevel) => Promise<UiActionResult>;
 }
 
 export function BottomDock({
 	session,
+	helpers,
 	canRestartNode,
+	focusSignal,
+	isSending,
 	isStopping,
+	isDetaching,
+	isSwitchingModel,
+	isSwitchingThinking,
 	errorMessage,
 	onOpenNodeActions,
-	onPromptTrigger,
+	onAttachRequest,
+	onSend,
 	onStop,
+	onDetach,
+	onModelChange,
+	onThinkingLevelChange,
 }: BottomDockProps) {
 	const attached = session.controlState === "attached";
-	const label = !attached ? "Attach to prompt" : session.isStreaming ? "Steer agent" : "+ New prompt";
 	return (
 		<section className="bottom-dock" data-testid="bottom-dock">
-			{!attached ? (
-				<div className="readonly-strip" data-testid="readonly-strip">
-					<span aria-hidden="true">⚠</span>
-					<span>Read-only — attach to send prompts.</span>
-				</div>
-			) : null}
 			<StatusBar session={session} onExpand={canRestartNode ? onOpenNodeActions : undefined} />
-			<div className={`prompt-trigger-row ${session.isStreaming ? "busy" : ""}`}>
-				<button
-					type="button"
-					className={`compose-pill ${
-						!attached ? "compose-readonly" : session.isStreaming ? "compose-steer" : "compose-attached"
-					}`}
-					onClick={onPromptTrigger}
-					data-testid={attached ? "prompt-trigger" : "attach-session"}
-				>
-					<span className="compose-pill-icon" aria-hidden="true">
-						{!attached ? "⇘" : session.isStreaming ? "∼" : "+"}
-					</span>
-					<span className="compose-pill-label">{label}</span>
-					<span className="compose-pill-trailing" aria-hidden="true">
-						↑
-					</span>
-				</button>
-				{attached && session.isStreaming ? (
+			{attached ? (
+				<Composer
+					key={session.sessionInstanceId}
+					session={session}
+					helpers={helpers}
+					focusSignal={focusSignal}
+					isSending={isSending}
+					isStopping={isStopping}
+					isDetaching={isDetaching}
+					isSwitchingModel={isSwitchingModel}
+					isSwitchingThinking={isSwitchingThinking}
+					onSend={onSend}
+					onStop={onStop}
+					onDetach={onDetach}
+					onModelChange={onModelChange}
+					onThinkingLevelChange={onThinkingLevelChange}
+				/>
+			) : (
+				<div className="prompt-trigger-row">
 					<button
 						type="button"
-						className="icon-button stop-icon"
-						onClick={onStop}
-						disabled={isStopping}
-						data-testid="composer-stop"
-						aria-label="Stop agent"
-						title={isStopping ? "Stopping…" : "Stop"}
+						className="compose-pill compose-readonly"
+						onClick={onAttachRequest}
+						data-testid="attach-session"
 					>
-						⏻
+						{/* deslop-ignore 15 — functional state signal, not decorative emoji */}
+						<span className="compose-pill-icon" aria-hidden="true">
+							⚠
+						</span>
+						<span className="compose-pill-label">Read-only — attach to prompt</span>
+						<span className="compose-pill-trailing" aria-hidden="true">
+							↑
+						</span>
 					</button>
-				) : null}
-			</div>
+				</div>
+			)}
 			{errorMessage ? <div className="error-banner dock-error">{errorMessage}</div> : null}
 		</section>
 	);

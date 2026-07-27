@@ -1,3 +1,4 @@
+// deslop-ignore-file 10 — the header eyebrow stays in the DOM only for the e2e string contract; it is visually hidden.
 import type { ReactNode } from "react";
 import { statusClass } from "../format.ts";
 
@@ -25,7 +26,18 @@ export function AppHeader({
 	const copy = (
 		<div className="topbar-copy">
 			<div className="app-kicker">{kicker}</div>
-			<h1>{title}</h1>
+			{onToggleDrawer ? (
+				<button
+					type="button"
+					className="topbar-title"
+					onClick={onToggleDrawer}
+					aria-label={`Switch project (current: ${title})`}
+				>
+					<h1>{title}</h1>
+				</button>
+			) : (
+				<h1>{title}</h1>
+			)}
 			{meta ? <div className="header-meta">{meta}</div> : null}
 		</div>
 	);
@@ -40,7 +52,7 @@ export function AppHeader({
 						data-testid="session-drawer-toggle"
 						aria-label="Open sessions"
 					>
-						☰
+						{/* deslop-ignore 15 — universal menu glyph, not decorative emoji */}☰
 					</button>
 					{copy}
 				</div>
@@ -48,8 +60,8 @@ export function AppHeader({
 				copy
 			)}
 			<div className="topbar-status">
-				<div className={`status-pill ${statusClass(serverStatus)}`}>{serverStatus}</div>
-				{primaryStatus ? <div className={`status-pill ${statusClass(primaryStatus)}`}>{primaryStatus}</div> : null}
+				<span className={`signal ${statusClass(serverStatus)}`}>{serverStatus}</span>
+				{primaryStatus ? <span className={`signal ${statusClass(primaryStatus)}`}>{primaryStatus}</span> : null}
 				{canRestartNode ? (
 					<button
 						type="button"

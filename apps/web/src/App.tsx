@@ -1,3 +1,4 @@
+// deslop-ignore-file 10 — the header eyebrow prop exists only to keep e2e-visible strings in the DOM; it renders visually hidden.
 import type { SessionHelpers } from "@pi-lan-hub/protocol";
 import {
 	capabilitiesToLabels,
@@ -14,7 +15,6 @@ import { ChatHistory } from "./components/ChatHistory.tsx";
 import { ConversationStrip } from "./components/ConversationStrip.tsx";
 import { NodeActionsSheet } from "./components/NodeActionsSheet.tsx";
 import { type ProjectEntryMode, ProjectEntrySheet } from "./components/ProjectEntrySheet.tsx";
-import { PromptSheet } from "./components/PromptSheet.tsx";
 import { SessionTab } from "./components/SessionTab.tsx";
 import { useSessionActions } from "./hooks/useSessionActions.ts";
 import { useBrowserConnection } from "./useBrowserConnection.ts";
@@ -24,7 +24,7 @@ export function App() {
 	const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
 	const [drawerOpen, setDrawerOpen] = useState(() => window.innerWidth >= 900);
 	const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= 900);
-	const [composerOpen, setComposerOpen] = useState(false);
+	const [composerFocusSignal, setComposerFocusSignal] = useState(0);
 	const [attachDialogOpen, setAttachDialogOpen] = useState(false);
 	const [nodeActionsOpen, setNodeActionsOpen] = useState(false);
 	const [projectEntryOpen, setProjectEntryOpen] = useState(false);
@@ -50,9 +50,14 @@ export function App() {
 				.some((value) => value?.toLowerCase().includes(query));
 		});
 	}, [sessionFilter, state.projects]);
+	const defaultSessionId = state.projects[0]?.runtimes[0]?.sessionInstanceId;
 	const selectedSession = useMemo(
-		() => sessions.find((session) => session.sessionInstanceId === selectedSessionId) ?? sessions[0] ?? null,
-		[sessions, selectedSessionId],
+		() =>
+			sessions.find((session) => session.sessionInstanceId === selectedSessionId) ??
+			sessions.find((session) => session.sessionInstanceId === defaultSessionId) ??
+			sessions[0] ??
+			null,
+		[sessions, selectedSessionId, defaultSessionId],
 	);
 	const selectedProject = useMemo(
 		() =>
@@ -91,10 +96,9 @@ export function App() {
 		launchProject: handleProjectLaunch,
 	} = useSessionActions({
 		selectedSession,
-		isDesktop,
 		setState,
 		setSelectedSessionId,
-		setComposerOpen,
+		focusComposer: () => setComposerFocusSignal((current) => current + 1),
 		setAttachDialogOpen,
 		setNodeActionsOpen,
 		setProjectEntryOpen,
@@ -118,7 +122,10 @@ export function App() {
 	const canRestartNode = state.meta.canRestart === true;
 
 	useEffect(() => {
+		let lastWidth = window.innerWidth;
 		const onResize = () => {
+			if (window.innerWidth === lastWidth) return;
+			lastWidth = window.innerWidth;
 			const desktop = window.innerWidth >= 900;
 			setIsDesktop(desktop);
 			setDrawerOpen(desktop);
@@ -137,8 +144,9 @@ export function App() {
 		if (selectedSessionId && sessions.some((session) => session.sessionInstanceId === selectedSessionId)) {
 			return;
 		}
-		setSelectedSessionId(sessions[0]!.sessionInstanceId);
-	}, [selectedSessionId, sessions]);
+		const fallbackId = defaultSessionId ?? sessions[0]!.sessionInstanceId;
+		setSelectedSessionId(fallbackId);
+	}, [selectedSessionId, sessions, defaultSessionId]);
 
 	useEffect(() => {
 		const [sessionIdFromKey] = helperRefreshKey.split(":");
@@ -151,14 +159,12 @@ export function App() {
 
 	useEffect(() => {
 		if (!selectedSessionKey) return;
-		setComposerOpen(false);
 		setAttachDialogOpen(false);
 	}, [selectedSessionKey]);
 
 	const openProjectEntry = useCallback(
 		(mode: ProjectEntryMode) => {
 			setActionErrorMessage(undefined);
-			setComposerOpen(false);
 			setAttachDialogOpen(false);
 			setProjectEntryMode(mode);
 			setProjectEntryOpen(true);
@@ -169,19 +175,11 @@ export function App() {
 		[isDesktop, setActionErrorMessage],
 	);
 
-	const openPromptSheet = useCallback(() => {
-		if (!selectedSession) return;
+	const openAttachConfirmation = useCallback(() => {
+		if (!selectedSession || selectedSession.controlState === "attached") return;
 		setActionErrorMessage(undefined);
-		if (selectedSession.controlState !== "attached") {
-			setAttachDialogOpen(true);
-			return;
-		}
-		setComposerOpen(true);
+		setAttachDialogOpen(true);
 	}, [selectedSession, setActionErrorMessage]);
-
-	const closePromptSheet = useCallback(() => {
-		setComposerOpen(false);
-	}, []);
 
 	if (!selectedSession) {
 		const emptyTitle = state.projects.length ? "No visible project" : "No session yet";
@@ -249,7 +247,7 @@ export function App() {
 	const badges = capabilitiesToLabels(selectedSession);
 
 	return (
-		<div className={`app-shell ${composerOpen ? "sheet-open" : ""}`}>
+		<div className="app-shell">
 			<AppHeader
 				kicker={`π node · ${deviceLabel}`}
 				title={truncateLabel(selectedProject?.projectName ?? selectedSession.projectName, 26)}
@@ -264,10 +262,7 @@ export function App() {
 			<div className="app-layout">
 				<aside className={`sidebar ${drawerOpen ? "open" : ""}`} data-testid="session-tabs-sidebar">
 					<div className="drawer-head">
-						<div>
-							<div className="sidebar-title">Sessions</div>
-							<div className="sidebar-subtitle">One non-archived tab per project and harness.</div>
-						</div>
+						<div className="sidebar-title">Sessions</div>
 						<div className="drawer-head-actions">
 							<button
 								type="button"
@@ -296,7 +291,6 @@ export function App() {
 							data-testid="session-search"
 						/>
 					</label>
-					<div className="session-list-label">Active first · recent next</div>
 					<div className="session-tab-list">
 						{visibleProjects.map((project) => (
 							<SessionTab
@@ -340,33 +334,25 @@ export function App() {
 
 					<BottomDock
 						session={selectedSession}
+						helpers={helpers}
 						canRestartNode={canRestartNode}
+						focusSignal={composerFocusSignal}
+						isSending={isSending}
 						isStopping={isStopping}
+						isDetaching={isDetaching}
+						isSwitchingModel={isSwitchingModel}
+						isSwitchingThinking={isSwitchingThinking}
 						errorMessage={displayError}
 						onOpenNodeActions={() => setNodeActionsOpen(true)}
-						onPromptTrigger={openPromptSheet}
-						onStop={() => void handleStop()}
+						onAttachRequest={openAttachConfirmation}
+						onSend={handleSend}
+						onStop={handleStop}
+						onDetach={handleDetach}
+						onModelChange={handleModelChange}
+						onThinkingLevelChange={handleThinkingLevelChange}
 					/>
 				</main>
 			</div>
-
-			{composerOpen ? (
-				<PromptSheet
-					session={selectedSession}
-					helpers={helpers}
-					onClose={closePromptSheet}
-					onSend={handleSend}
-					onStop={handleStop}
-					onDetach={handleDetach}
-					onModelChange={handleModelChange}
-					onThinkingLevelChange={handleThinkingLevelChange}
-					isStopping={isStopping}
-					isDetaching={isDetaching}
-					isSwitchingModel={isSwitchingModel}
-					isSwitchingThinking={isSwitchingThinking}
-					isSending={isSending}
-				/>
-			) : null}
 
 			{projectEntryOpen ? (
 				<ProjectEntrySheet

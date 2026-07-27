@@ -72,16 +72,17 @@ Cover on a phone-sized viewport:
 - skill insertion through the full-screen helper picker
 - model switch, including settings-driven sourcing from OMP settings and unavailable-entry rendering when applicable
 - thinking-level switch through the full-screen picker, including x-high visibility only when the current model supports it
-- collapsed prompt trigger and prompt bottom sheet
+- inline composer visibility for attached sessions without a sheet tap
+- busy mode switch between `Steer` and `Follow-up` beside the inline composer
 - explicit attach confirmation before prompting from read-only sessions
 - prompt send
 - no duplicate visible assistant streaming cards while a prompt is still running
-- failed prompt keeps the draft and renders an inline prompt-sheet error
+- failed prompt keeps the draft and renders an inline composer error
 - node-actions entrypoint visibility on mobile when restart is supported
 - stop button
 - reconnecting status after websocket interruption when covered by a deterministic harness
 - status bar rendering
-- short-viewport prompt-sheet reachability and visible chat-history area
+- short-viewport composer reachability and visible chat-history area
 - no page-level horizontal scrolling during project-entry flows
 
 Use DOM assertions first.

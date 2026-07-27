@@ -4,7 +4,6 @@ export function SelectorDialogFrame({
 	dataTestId,
 	ariaLabel,
 	closeLabel,
-	kicker,
 	title,
 	description,
 	query,
@@ -19,7 +18,6 @@ export function SelectorDialogFrame({
 	dataTestId: string;
 	ariaLabel: string;
 	closeLabel: string;
-	kicker: string;
 	title: string;
 	description: string;
 	query: string;
@@ -42,9 +40,8 @@ export function SelectorDialogFrame({
 			<section className="model-selector-panel" aria-label={ariaLabel}>
 				<div className="model-selector-head">
 					<div>
-						<div className="sheet-kicker">{kicker}</div>
 						<h3>{title}</h3>
-						<p className="model-selector-copy">{description}</p>
+						{description ? <p className="model-selector-copy">{description}</p> : null}
 					</div>
 					<button type="button" className="icon-button" onClick={onClose} aria-label={closeLabel}>
 						×

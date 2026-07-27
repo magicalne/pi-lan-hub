@@ -23,7 +23,7 @@ export function MessageCard({ item }: { item: TimelineItem }) {
 						<span className="tool-subtitle">{item.toolName ?? "tool"}</span>
 					</span>
 					<span className="message-meta">
-						<span className={`status-pill small ${itemStatusClass(item)}`}>{item.status ?? "info"}</span>
+						<span className={`signal ${itemStatusClass(item)}`}>{item.status ?? "info"}</span>
 						<span>{relativeTime(item.ts)}</span>
 					</span>
 				</summary>
@@ -62,7 +62,7 @@ export function MessageCard({ item }: { item: TimelineItem }) {
 					) : null}
 				</div>
 				<div className="message-meta">
-					<span className={`status-pill small ${itemStatusClass(item)}`}>{item.status ?? "info"}</span>
+					<span className={`signal ${itemStatusClass(item)}`}>{item.status ?? "info"}</span>
 					<span>{relativeTime(item.ts)}</span>
 				</div>
 			</div>

@@ -46,9 +46,8 @@ export function ThinkingSelectorDialog({
 			dataTestId="thinking-selector-dialog"
 			ariaLabel="Choose thinking level"
 			closeLabel="Close thinking selector"
-			kicker="Thinking level"
 			title="Reasoning depth"
-			description="Uses the same runtime thinking-level rules as the coding agent, including model-specific support and x-high availability."
+			description="Reasoning depth for the current model; availability follows the runtime's rules."
 			query={query}
 			onQueryChange={setQuery}
 			searchPlaceholder="Search thinking levels..."
@@ -57,10 +56,7 @@ export function ThinkingSelectorDialog({
 			lead={
 				selectedLevel ? (
 					<div className="model-current-card">
-						<div className="model-current-top">
-							<span className="model-current-kicker">Current session thinking</span>
-							<span className="status-pill purple">selected</span>
-						</div>
+						<span className="section-label">Current session thinking</span>
 						<div className="model-current-title">{formatThinkingLevelLabel(selectedLevel)}</div>
 						<div className="model-current-meta">
 							{currentModelLabel ? `${currentModelLabel} · ` : ""}
@@ -69,10 +65,7 @@ export function ThinkingSelectorDialog({
 					</div>
 				) : currentLevel ? (
 					<div className="model-current-card dimmed">
-						<div className="model-current-top">
-							<span className="model-current-kicker">Current session thinking</span>
-							<span className="status-pill amber">outside supported list</span>
-						</div>
+						<span className="section-label">Current session thinking</span>
 						<div className="model-current-title">{formatThinkingLevelLabel(currentLevel)}</div>
 						<div className="model-current-meta">The current model may have clamped this level or changed support.</div>
 					</div>
@@ -94,9 +87,7 @@ export function ThinkingSelectorDialog({
 					>
 						<div className="model-option-top">
 							<span className="model-provider-pill">thinking</span>
-							<span className={`status-pill ${currentLevel === level ? "purple" : "gray"}`}>
-								{currentLevel === level ? "selected" : "tap to switch"}
-							</span>
+							{currentLevel === level ? <span className="model-option-check">✓ Selected</span> : null}
 						</div>
 						<div className="model-option-title">{formatThinkingLevelLabel(level)}</div>
 						<div className="model-option-subtitle mono">{level === "xhigh" ? "x-high" : level}</div>

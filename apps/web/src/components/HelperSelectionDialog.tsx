@@ -25,11 +25,8 @@ export function HelperSelectionDialog({
 	dataTestId,
 	ariaLabel,
 	closeLabel,
-	kicker,
 	title,
 	description,
-	leadTitle,
-	leadDescription,
 	searchPlaceholder,
 	sections,
 	onClose,
@@ -38,11 +35,8 @@ export function HelperSelectionDialog({
 	dataTestId: string;
 	ariaLabel: string;
 	closeLabel: string;
-	kicker: string;
 	title: string;
 	description: string;
-	leadTitle: string;
-	leadDescription: string;
 	searchPlaceholder: string;
 	sections: HelperSelectionSection[];
 	onClose: () => void;
@@ -66,23 +60,12 @@ export function HelperSelectionDialog({
 			dataTestId={dataTestId}
 			ariaLabel={ariaLabel}
 			closeLabel={closeLabel}
-			kicker={kicker}
 			title={title}
 			description={description}
 			query={query}
 			onQueryChange={setQuery}
 			searchPlaceholder={searchPlaceholder}
 			onClose={onClose}
-			lead={
-				<div className="model-current-card dimmed">
-					<div className="model-current-top">
-						<span className="model-current-kicker">Prompt helper</span>
-						<span className="status-pill gray">insert into draft</span>
-					</div>
-					<div className="model-current-title">{leadTitle}</div>
-					<div className="model-current-meta">{leadDescription}</div>
-				</div>
-			}
 		>
 			{totalMatches === 0 ? <div className="model-empty">No helpers matched this search.</div> : null}
 			{filteredSections.map((section) => (
@@ -99,10 +82,11 @@ export function HelperSelectionDialog({
 						>
 							<div className="model-option-top">
 								<span className="model-provider-pill">{item.kindLabel}</span>
-								<span className="status-pill gray">insert</span>
 							</div>
 							<div className="model-option-title">{item.title}</div>
-							<div className="model-option-subtitle mono">{item.insertText}</div>
+							{item.insertText && item.insertText.trim() !== item.title.trim() ? (
+								<div className="model-option-subtitle mono">{item.insertText}</div>
+							) : null}
 							{item.description ? <div className="model-option-note">{item.description}</div> : null}
 						</button>
 					))}

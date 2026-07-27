@@ -21,10 +21,7 @@ export function AttachConfirmationSheet({
 			<section className="prompt-sheet compact-sheet" aria-label="Attach confirmation">
 				<div className="sheet-handle" aria-hidden="true" />
 				<div className="sheet-head">
-					<div>
-						<div className="sheet-kicker">{session.harness.label} · Read-only session</div>
-						<h2>Attach to this session?</h2>
-					</div>
+					<h2>Attach to this session?</h2>
 					<button type="button" className="icon-button" onClick={onClose} aria-label="Close attach dialog">
 						×
 					</button>

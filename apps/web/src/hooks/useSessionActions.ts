@@ -12,10 +12,9 @@ import { type UiActionResult, actionError, apiFetch, okActionResult } from "../a
 
 interface UseSessionActionsParams {
 	selectedSession: SessionRecord | null;
-	isDesktop: boolean;
 	setState: (updater: (current: AppState) => AppState) => void;
 	setSelectedSessionId: (id: string | null) => void;
-	setComposerOpen: (open: boolean) => void;
+	focusComposer: () => void;
 	setAttachDialogOpen: (open: boolean) => void;
 	setNodeActionsOpen: (open: boolean) => void;
 	setProjectEntryOpen: (open: boolean) => void;
@@ -30,10 +29,9 @@ interface UseSessionActionsParams {
  */
 export function useSessionActions({
 	selectedSession,
-	isDesktop,
 	setState,
 	setSelectedSessionId,
-	setComposerOpen,
+	focusComposer,
 	setAttachDialogOpen,
 	setNodeActionsOpen,
 	setProjectEntryOpen,
@@ -74,7 +72,7 @@ export function useSessionActions({
 				await refreshHelpers(selectedSession.sessionInstanceId);
 				setAttachDialogOpen(false);
 				if (openComposerAfter) {
-					setComposerOpen(true);
+					focusComposer();
 				}
 				return okActionResult;
 			} catch (error) {
@@ -85,7 +83,7 @@ export function useSessionActions({
 				setIsAttaching(false);
 			}
 		},
-		[refreshHelpers, selectedSession, setAttachDialogOpen, setComposerOpen],
+		[refreshHelpers, selectedSession, focusComposer, setAttachDialogOpen],
 	);
 
 	const detach = useCallback(async (): Promise<UiActionResult> => {
@@ -103,7 +101,6 @@ export function useSessionActions({
 				throw new Error(result.error ?? "Detach failed.");
 			}
 			await refreshHelpers(selectedSession.sessionInstanceId);
-			setComposerOpen(false);
 			return okActionResult;
 		} catch (error) {
 			const result = actionError(error);
@@ -112,7 +109,7 @@ export function useSessionActions({
 		} finally {
 			setIsDetaching(false);
 		}
-	}, [refreshHelpers, selectedSession, setComposerOpen]);
+	}, [refreshHelpers, selectedSession]);
 
 	const send = useCallback(
 		async (text: string, promptMode: PromptMode): Promise<UiActionResult> => {
@@ -138,9 +135,6 @@ export function useSessionActions({
 				if (result.sessionInstanceId && result.sessionInstanceId !== selectedSession.sessionInstanceId) {
 					setSelectedSessionId(result.sessionInstanceId);
 				}
-				if (!isDesktop) {
-					setComposerOpen(false);
-				}
 				return okActionResult;
 			} catch (error) {
 				const result = actionError(error);
@@ -150,7 +144,7 @@ export function useSessionActions({
 				setIsSending(false);
 			}
 		},
-		[isDesktop, selectedSession, setComposerOpen, setSelectedSessionId],
+		[selectedSession, setSelectedSessionId],
 	);
 
 	const stop = useCallback(async (): Promise<UiActionResult> => {

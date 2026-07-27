@@ -144,10 +144,7 @@ export function ProjectEntrySheet({
 			<section className="prompt-sheet project-entry-sheet" aria-label="Project entry">
 				<div className="sheet-handle" aria-hidden="true" />
 				<div className="sheet-head">
-					<div>
-						<div className="sheet-kicker">Project entry · folders on {deviceLabel}</div>
-						<h2>{currentMode === "existing" ? "Open project" : "Create project"}</h2>
-					</div>
+					<h2>{currentMode === "existing" ? "Open project" : "Create project"}</h2>
 					<button type="button" className="icon-button" onClick={onClose} aria-label="Close project entry">
 						×
 					</button>
@@ -155,7 +152,7 @@ export function ProjectEntrySheet({
 
 				<div className="safety-card project-entry-safety">
 					<span>
-						Browse and create folders on the node machine only. Project entry stays inside
+						Browse and create folders on {deviceLabel} only. Project entry stays inside
 						<span className="project-entry-inline-path">{entry?.workspaceDir ?? "configured workspaceDir"}</span>.
 					</span>
 				</div>
@@ -178,7 +175,7 @@ export function ProjectEntrySheet({
 				</div>
 
 				<div className="project-entry-section">
-					<div className="sheet-kicker">Runtime</div>
+					<div className="section-label">Runtime</div>
 					<div className="project-entry-harnesses" data-testid="project-entry-harnesses">
 						{entry?.runtimes.map((runtime) => (
 							<button
@@ -195,7 +192,7 @@ export function ProjectEntrySheet({
 				</div>
 
 				<div className="project-entry-path-card">
-					<div className="sheet-kicker">{currentMode === "existing" ? "Current folder" : "Parent folder"}</div>
+					<div className="section-label">{currentMode === "existing" ? "Current folder" : "Parent folder"}</div>
 					<div className="project-entry-path-text" data-testid="project-entry-current-path">
 						{currentPath || (isLoading ? "Loading…" : "No workspace directory")}
 					</div>
@@ -223,7 +220,7 @@ export function ProjectEntrySheet({
 
 				{currentMode === "existing" && recentProjects.length > 0 ? (
 					<div className="project-entry-section">
-						<div className="sheet-kicker">Recent projects</div>
+						<div className="section-label">Recent projects</div>
 						<div className="project-entry-list" data-testid="project-entry-recent-list">
 							{recentProjects.map((project) => (
 								<div key={project.cwd} className="project-entry-project-card">
@@ -244,17 +241,19 @@ export function ProjectEntrySheet({
 												disabled={isBusy}
 												aria-label={`${project.projectName} ${runtime.label} ${runtime.sessionName ?? "session"}`}
 											>
-												<div>
-													<span>{runtime.label}</span>
-													<small>
+												<span className="project-entry-runtime-info">
+													<span className="project-entry-runtime-label">{runtime.label}</span>
+													<span className="project-entry-runtime-meta">
 														{[
 															runtime.sessionName ?? "session",
 															relativeTime(runtime.lastActivityAt),
 															runtime.controlState,
 														].join(" · ")}
-													</small>
-												</div>
-												<small>{runtime.controlState === "attached" ? "Continue attached" : "Continue latest"}</small>
+													</span>
+												</span>
+												<span className="project-entry-runtime-cta">
+													{runtime.controlState === "attached" ? "Continue attached" : "Continue latest"}
+												</span>
 											</button>
 										))}
 									</div>
@@ -265,7 +264,7 @@ export function ProjectEntrySheet({
 				) : null}
 
 				<div className="project-entry-section">
-					<div className="sheet-kicker">Directories</div>
+					<div className="section-label">Directories</div>
 					<div className="project-entry-list" data-testid="project-directory-list">
 						{browse?.directories.map((directory) => {
 							const existingRuntime = selectedRuntime
@@ -295,7 +294,7 @@ export function ProjectEntrySheet({
 
 				{currentMode === "create" ? (
 					<div className="project-entry-section">
-						<div className="sheet-kicker">Project name</div>
+						<div className="section-label">Project name</div>
 						<label className="project-entry-name-field">
 							<span className="sr-only">Project name</span>
 							<input
