@@ -57,9 +57,7 @@ Current runtime support in this batch is OMP and legacy `pi` only.
 
 Out of scope:
 
-- Cross-Mac aggregation or hub features (architecturally out per `PLAN.md`).
-- Terminal mirroring.
-- Auth/token flows.
+- Cross-Mac aggregation or hub features (architecturally out per `AGENTS.md`).
 - Project scaffolding, templates, or language presets.
 - Runtime expansion beyond OMP and legacy `pi` in the project-first drawer (for example Codex / Claude Code).
 
